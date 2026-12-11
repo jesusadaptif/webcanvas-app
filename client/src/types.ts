@@ -1,0 +1,61 @@
+export type ViewportPreset = 'desktop' | 'tablet' | 'mobile' | 'custom';
+
+export type CanvasTool = 'select' | 'hand' | 'comment' | 'interact';
+
+export interface WebFrame {
+  id: string;
+  title: string;
+  url: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  preset: ViewportPreset;
+  useProxy: boolean;
+  hasMobile?: boolean;
+  mobileWidth?: number;
+  mobileHeight?: number;
+}
+
+export interface CommentReply {
+  id: string;
+  author: string;
+  color: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface CommentThread {
+  id: string;
+  frameId: string;
+  x: number;
+  y: number;
+  author: string;
+  color: string;
+  text: string;
+  resolved: boolean;
+  createdAt: string;
+  replies: CommentReply[];
+}
+
+export interface ProjectData {
+  id: string;
+  name: string;
+  frames: WebFrame[];
+  comments: CommentThread[];
+  updatedAt: string;
+}
+
+export interface CursorPresence {
+  clientId: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+}
+
+export const VIEWPORT_PRESETS: Record<Exclude<ViewportPreset, 'custom'>, { width: number; height: number; label: string }> = {
+  desktop: { width: 1280, height: 800, label: 'Desktop (1280×800)' },
+  tablet: { width: 768, height: 1024, label: 'Tablet (768×1024)' },
+  mobile: { width: 390, height: 844, label: 'Mobile (390×844)' },
+};

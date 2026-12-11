@@ -1,0 +1,148 @@
+import React, { useState } from 'react';
+import { CheckCircle2, MessageSquare, Trash2 } from 'lucide-react';
+import type { CommentThread, WebFrame } from '../types';
+
+interface CommentSidebarProps {
+  comments: CommentThread[];
+  frames: WebFrame[];
+  activeCommentId: string | null;
+  onSelectComment: (comment: CommentThread) => void;
+  onToggleResolve: (commentId: string) => void;
+  onDeleteComment: (commentId: string) => void;
+}
+
+export const CommentSidebar: React.FC<CommentSidebarProps> = ({
+  comments,
+  frames,
+  activeCommentId,
+  onSelectComment,
+  onToggleResolve,
+  onDeleteComment,
+}) => {
+  const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+
+  const filtered = comments.filter((c) =>
+    filter === 'open' ? !c.resolved : c.resolved,
+  );
+
+  const getFrameTitle = (frameId: string) =>
+    frames.find((f) => f.id === frameId)?.title || 'Frame';
+
+  return (
+    <aside className="w-72 bg-[#252525] border-l border-white/10 flex flex-col h-full shrink-0 z-20">
+      <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <MessageSquare className="w-4 h-4 text-blue-400" />
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+            Comentarios
+          </h2>
+        </div>
+        <span className="text-[11px] text-zinc-400">{comments.length}</span>
+      </div>
+
+      {/* Filter tabs */}
+      <div className="grid grid-cols-2 gap-1 p-2 border-b border-white/10 bg-[#1e1e1e]/50">
+        <button
+          type="button"
+          onClick={() => setFilter('open')}
+          className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+            filter === 'open'
+              ? 'bg-[#333] text-white'
+              : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          Abiertos ({comments.filter((c) => !c.resolved).length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilter('resolved')}
+          className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+            filter === 'resolved'
+              ? 'bg-[#333] text-white'
+              : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          Resueltos ({comments.filter((c) => c.resolved).length})
+        </button>
+      </div>
+
+      {/* Comments list */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-2">
+        {filtered.length === 0 ? (
+          <div className="text-center py-10 px-4">
+            <p className="text-xs text-zinc-500">
+              {filter === 'open'
+                ? 'No hay comentarios abiertos. Selecciona la herramienta Comentario (C) y haz clic sobre cualquier web.'
+                : 'Aún no hay comentarios resueltos.'}
+            </p>
+          </div>
+        ) : (
+          filtered.map((comment) => {
+            const isActive = activeCommentId === comment.id;
+            return (
+              <div
+                key={comment.id}
+                onClick={() => onSelectComment(comment)}
+                className={`p-3 rounded-lg border cursor-pointer transition-colors ${
+                  isActive
+                    ? 'bg-blue-500/10 border-blue-500/60'
+                    : 'bg-[#1e1e1e]/70 border-white/5 hover:border-white/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: comment.color }}
+                    />
+                    <span className="text-xs font-semibold text-zinc-200 truncate">
+                      {comment.author}
+                    </span>
+                  </div>
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      title={comment.resolved ? 'Reabrir' : 'Resolver'}
+                      onClick={() => onToggleResolve(comment.id)}
+                      className={`p-1 rounded hover:bg-white/10 ${
+                        comment.resolved ? 'text-emerald-400' : 'text-zinc-400'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Eliminar comentario"
+                      onClick={() => onDeleteComment(comment.id)}
+                      className="p-1 rounded hover:bg-red-500/20 text-zinc-500 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="text-[10px] text-blue-400/90 mb-1 truncate">
+                  {getFrameTitle(comment.frameId)}
+                </div>
+
+                <p className="text-xs text-zinc-300 line-clamp-3 leading-relaxed">
+                  {comment.text}
+                </p>
+
+                {comment.replies.length > 0 && (
+                  <div className="mt-2 text-[11px] text-zinc-500">
+                    {comment.replies.length}{' '}
+                    {comment.replies.length === 1 ? 'respuesta' : 'respuestas'}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </aside>
+  );
+};

@@ -1,0 +1,53 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  getProjectFromStore,
+  saveProjectToStore,
+  type ProjectData,
+} from '../_store.js';
+
+function readJsonBody(req: IncomingMessage): Promise<Partial<ProjectData>> {
+  return new Promise((resolve) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  const reqUrl = new URL(req.url || '/', 'http://localhost');
+  const id = decodeURIComponent(reqUrl.pathname.split('/').pop() || 'demo');
+
+  if (req.method === 'GET') {
+    const project = await getProjectFromStore(id);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(project));
+    return;
+  }
+
+  if (req.method === 'PUT') {
+    const existing = await getProjectFromStore(id);
+    const body = await readJsonBody(req);
+    if (typeof body.name === 'string') existing.name = body.name;
+    if (Array.isArray(body.frames)) existing.frames = body.frames;
+    if (Array.isArray(body.comments)) existing.comments = body.comments;
+    existing.updatedAt = new Date().toISOString();
+    await saveProjectToStore(existing);
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(existing));
+    return;
+  }
+
+  res.statusCode = 405;
+  res.end('Method Not Allowed');
+}
