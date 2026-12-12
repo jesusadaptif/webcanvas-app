@@ -1076,42 +1076,63 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           />
         )}
 
-        {/* Comment Pins & Region Boxes (anchored to page scroll) */}
+        {/* Comment Pins & Region Boxes (anchored to page scroll & clipped to viewport) */}
         {comments.map((comment) => {
           const isActive = activeCommentId === comment.id;
           const vp = comment.viewport || detectViewport(comment.x);
           const curSc = getScrollForViewport(vp);
           const visualX = comment.x - (curSc.x - (comment.scrollX || 0));
           const visualY = comment.y - (curSc.y - (comment.scrollY || 0));
+
+          const pad = frame.hasMobile ? 6 : 0;
+          const vpLeft = vp === 'mobile' ? pad + frame.width + 12 : pad;
+          const vpTop = pad;
+          const vpW = vp === 'mobile' ? mobileW : frame.width;
           const vpH = vp === 'mobile' ? mobileH : frame.height;
-          const boxH = comment.height || 0;
-          const outOfView = visualY + boxH < -10 || visualY > vpH + 10;
+          const vpRight = vpLeft + vpW;
+          const vpBottom = vpTop + vpH;
 
           const hasRegion =
             typeof comment.width === 'number' &&
             typeof comment.height === 'number' &&
             comment.width > 0 &&
             comment.height > 0;
+
+          const rawW = comment.width || 0;
+          const rawH = comment.height || 0;
+          const clampedLeft = Math.max(vpLeft, visualX);
+          const clampedTop = Math.max(vpTop, visualY);
+          const clampedRight = Math.min(vpRight, visualX + rawW);
+          const clampedBottom = Math.min(vpBottom, visualY + rawH);
+          const clippedW = Math.max(0, clampedRight - clampedLeft);
+          const clippedH = Math.max(0, clampedBottom - clampedTop);
+
+          const regionOutOfView = hasRegion && (clippedW <= 0 || clippedH <= 0);
+          const pinOutOfView =
+            visualY < vpTop + 4 ||
+            visualY > vpBottom ||
+            visualX < vpLeft ||
+            visualX > vpRight ||
+            regionOutOfView;
+
           return (
             <React.Fragment key={comment.id}>
-              {hasRegion && (
+              {hasRegion && !regionOutOfView && (
                 <div
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
                   className={`absolute z-10 rounded-md border-2 transition-opacity ${
-                    outOfView
-                      ? 'opacity-0 pointer-events-none'
-                      : comment.resolved
-                        ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
-                        : isActive
-                          ? 'opacity-100 cursor-move'
-                          : 'opacity-75 hover:opacity-100 cursor-pointer'
+                    comment.resolved
+                      ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
+                      : isActive
+                        ? 'opacity-100 cursor-move'
+                        : 'opacity-75 hover:opacity-100 cursor-pointer'
                   }`}
                   style={{
-                    left: visualX,
-                    top: visualY,
-                    width: comment.width,
-                    height: comment.height,
+                    left: clampedLeft,
+                    top: clampedTop,
+                    width: clippedW,
+                    height: clippedH,
                     borderColor: comment.resolved ? undefined : comment.color,
                     backgroundColor: comment.resolved ? undefined : `${comment.color}1a`,
                   }}
@@ -1155,7 +1176,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 </div>
               )}
               <div
-                className={`absolute z-20 ${outOfView ? 'opacity-0 pointer-events-none' : ''}`}
+                className={`absolute z-20 ${pinOutOfView ? 'opacity-0 pointer-events-none' : ''}`}
                 style={{ left: visualX, top: visualY }}
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
