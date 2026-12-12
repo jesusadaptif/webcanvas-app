@@ -80,6 +80,40 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
+  if (action === 'resend-verification' && req.method === 'POST') {
+    const token = extractSessionToken(req);
+    const userId = token ? verifySessionToken(token) : null;
+    const user = userId ? await getUserByIdFromStore(userId) : null;
+    if (!user) {
+      sendJson(res, 401, { error: 'No autenticado.' });
+      return;
+    }
+    if (!process.env.RESEND_API_KEY) {
+      sendJson(res, 400, {
+        error:
+          'El envío de correos aún no está configurado en el servidor (falta RESEND_API_KEY en Vercel).',
+      });
+      return;
+    }
+    const verifyToken = signSessionToken(user.id);
+    const proto = (req.headers['x-forwarded-proto'] as string) || 'https';
+    const host = req.headers.host || 'webcanvas-app.vercel.app';
+    const verifyUrl = `${proto}://${host}/api/auth/verify?token=${encodeURIComponent(verifyToken)}`;
+    const sent = await sendRegistrationConfirmationEmail({
+      to: user.email,
+      name: user.name,
+      verifyUrl,
+    });
+    if (!sent) {
+      sendJson(res, 502, {
+        error: 'No se pudo enviar el correo. Verifica tu RESEND_API_KEY o dominio en Resend.',
+      });
+      return;
+    }
+    sendJson(res, 200, { ok: true, message: `Correo enviado a ${user.email}` });
+    return;
+  }
+
   if (action === 'logout' && req.method === 'POST') {
     clearSessionCookie(res);
     sendJson(res, 200, { ok: true });

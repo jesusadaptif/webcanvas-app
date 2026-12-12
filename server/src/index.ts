@@ -159,6 +159,34 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ user: user ? toPublicUser(user) : null });
 });
 
+app.post('/api/auth/resend-verification', async (req, res) => {
+  const user = getRequestUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'No autenticado.' });
+    return;
+  }
+  if (!process.env.RESEND_API_KEY) {
+    res.status(400).json({
+      error:
+        'El envío de correos aún no está configurado en el servidor (falta RESEND_API_KEY).',
+    });
+    return;
+  }
+  const token = signSessionToken(user.id);
+  const host = req.headers.host || 'localhost:5173';
+  const verifyUrl = `${req.protocol}://${host}/api/auth/verify?token=${encodeURIComponent(token)}`;
+  const sent = await sendRegistrationConfirmationEmail({
+    to: user.email,
+    name: user.name,
+    verifyUrl,
+  });
+  if (!sent) {
+    res.status(502).json({ error: 'No se pudo enviar el correo.' });
+    return;
+  }
+  res.json({ ok: true, message: `Correo enviado a ${user.email}` });
+});
+
 app.post('/api/auth/logout', (_req, res) => {
   clearSessionCookie(res);
   res.json({ ok: true });

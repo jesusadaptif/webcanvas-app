@@ -48,6 +48,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     currentUser?.emailPrefs?.mentionsOnly ?? true,
   );
   const [error, setError] = useState('');
+  const [verifyMsg, setVerifyMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
   React.useEffect(() => {
@@ -197,20 +198,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           ) : (
             <form onSubmit={handleProfileSave} className="space-y-4">
-              <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                <span className="truncate">
-                  Conectado como{' '}
-                  <span className="text-zinc-200 font-medium">{currentUser.email}</span>
-                </span>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
-                    currentUser.emailVerified
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {currentUser.emailVerified ? 'Verificado' : 'Sin confirmar'}
-                </span>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                  <span className="truncate">
+                    Conectado como{' '}
+                    <span className="text-zinc-200 font-medium">{currentUser.email}</span>
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
+                      currentUser.emailVerified
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {currentUser.emailVerified ? 'Verificado' : 'Sin confirmar'}
+                  </span>
+                </div>
+                {!currentUser.emailVerified && (
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={async () => {
+                        setLoading(true);
+                        setError('');
+                        setVerifyMsg('');
+                        try {
+                          const token = localStorage.getItem('webcanvas_token');
+                          const res = await fetch('/api/auth/resend-verification', {
+                            method: 'POST',
+                            headers: {
+                              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                            },
+                            credentials: 'include',
+                          });
+                          const data = (await res.json()) as {
+                            message?: string;
+                            error?: string;
+                          };
+                          if (!res.ok) {
+                            setError(data.error || 'No se pudo enviar el correo.');
+                          } else {
+                            setVerifyMsg(data.message || 'Correo de confirmación enviado.');
+                          }
+                        } catch {
+                          setError('Error de conexión.');
+                        } finally {
+                          setLoading(false);
+                        }
+                      }}
+                      className="text-[11px] text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      Enviar correo de confirmación
+                    </button>
+                  </div>
+                )}
+                {verifyMsg && (
+                  <p className="text-[11px] text-emerald-400">{verifyMsg}</p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-300 mb-1.5">
