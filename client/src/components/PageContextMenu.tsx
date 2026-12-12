@@ -78,7 +78,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
       />
       <MenuItem
         icon={<MessageSquare className="w-3.5 h-3.5 text-blue-400" />}
-        label="Comentar aquí"
+        label="Agregar comentario aquí"
         shortcut="C"
         onClick={() => {
           onComment();

@@ -30,19 +30,32 @@ interface WebFrameCardProps {
   zoom: number;
   isSelected: boolean;
   activeCommentId: string | null;
-  draftPin: { frameId: string; x: number; y: number } | null;
+  draftPin: { frameId: string; x: number; y: number; width?: number; height?: number } | null;
   reloadToken?: number;
   onSelectFrame: (frameId: string) => void;
-  onContextMenuFrame: (e: React.MouseEvent, frameId: string) => void;
+  onContextMenuFrame: (
+    pos: { clientX: number; clientY: number },
+    frameId: string,
+    localPos?: { x: number; y: number },
+  ) => void;
+  onZoomAtPoint?: (clientX: number, clientY: number, deltaY: number) => void;
   onUpdateFrame: (frame: WebFrame) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
   onSelectComment: (commentId: string | null) => void;
-  onCreateDraftPin: (frameId: string, x: number, y: number) => void;
+  onCreateDraftPin: (
+    frameId: string,
+    x: number,
+    y: number,
+    width?: number,
+    height?: number,
+  ) => void;
   onSubmitDraftComment: (text: string) => void;
   onCancelDraft: () => void;
   onReplyComment: (commentId: string, text: string) => void;
   onToggleResolveComment: (commentId: string) => void;
+  onUpdateComment: (comment: CommentThread) => void;
+  onReassignComment?: (comment: CommentThread, worldX: number, worldY: number) => void;
 }
 
 export const WebFrameCard: React.FC<WebFrameCardProps> = ({
@@ -56,6 +69,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   reloadToken = 0,
   onSelectFrame,
   onContextMenuFrame,
+  onZoomAtPoint,
   onUpdateFrame,
   onDuplicateFrame,
   onDeleteFrame,
@@ -65,6 +79,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   onCancelDraft,
   onReplyComment,
   onToggleResolveComment,
+  onUpdateComment,
+  onReassignComment,
 }) => {
   const [urlInput, setUrlInput] = useState(frame.url);
   const [reloadKey, setReloadKey] = useState(0);
@@ -73,44 +89,97 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const [showDupMenu, setShowDupMenu] = useState(false);
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
+  const [iframeNavCount, setIframeNavCount] = useState(0);
   const [wheelPassThrough, setWheelPassThrough] = useState(false);
+  const [dragBox, setDragBox] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const mainIframeRef = React.useRef<HTMLIFrameElement>(null);
   const mobileIframeRef = React.useRef<HTMLIFrameElement>(null);
+  const frameContainerRef = React.useRef<HTMLDivElement>(null);
   const mobileBoxRef = React.useRef<HTMLDivElement>(null);
   const wheelTimerRef = React.useRef<number | null>(null);
+  const initialLoadDoneRef = React.useRef(false);
+
+  const historyIndexRef = React.useRef(0);
+  historyIndexRef.current = historyIndex;
 
   React.useEffect(() => {
     setUrlInput(frame.url);
+    initialLoadDoneRef.current = false;
+    setIframeNavCount(0);
     setHistory((prev) => {
-      if (prev[historyIndex] === frame.url) return prev;
-      const next = prev.slice(0, historyIndex + 1);
+      if (prev[historyIndexRef.current] === frame.url) return prev;
+      const next = prev.slice(0, historyIndexRef.current + 1);
       next.push(frame.url);
       setHistoryIndex(next.length - 1);
       return next;
     });
   }, [frame.url]);
 
-  const canGoBack = historyIndex > 0;
+  const canGoBack = historyIndex > 0 || iframeNavCount > 0;
   const canGoForward = historyIndex < history.length - 1;
 
-  const handleGoBack = () => {
-    if (!canGoBack) return;
-    const nextIndex = historyIndex - 1;
-    const targetUrl = history[nextIndex];
-    setHistoryIndex(nextIndex);
-    setUrlInput(targetUrl);
-    onUpdateFrame({ ...frame, url: targetUrl });
+  const navigateToUrl = (targetUrl: string) => {
+    let normalized = targetUrl.trim();
+    if (!normalized) return;
+    if (!/^https?:\/\//i.test(normalized)) {
+      normalized = `https://${normalized}`;
+    }
+    setUrlInput(normalized);
+    setHistory((prev) => {
+      if (prev[historyIndexRef.current] === normalized) return prev;
+      const next = prev.slice(0, historyIndexRef.current + 1);
+      next.push(normalized);
+      setHistoryIndex(next.length - 1);
+      return next;
+    });
+    onUpdateFrame({ ...frame, url: normalized });
     setReloadKey((k) => k + 1);
   };
 
+  const handleGoBack = () => {
+    if (historyIndex > 0) {
+      const nextIndex = historyIndex - 1;
+      const targetUrl = history[nextIndex];
+      setHistoryIndex(nextIndex);
+      setUrlInput(targetUrl);
+      onUpdateFrame({ ...frame, url: targetUrl });
+      setReloadKey((k) => k + 1);
+      return;
+    }
+    try {
+      mainIframeRef.current?.contentWindow?.history.back();
+      mobileIframeRef.current?.contentWindow?.history.back();
+      setIframeNavCount((c) => Math.max(0, c - 1));
+    } catch {
+      window.history.back();
+    }
+  };
+
   const handleGoForward = () => {
-    if (!canGoForward) return;
-    const nextIndex = historyIndex + 1;
-    const targetUrl = history[nextIndex];
-    setHistoryIndex(nextIndex);
-    setUrlInput(targetUrl);
-    onUpdateFrame({ ...frame, url: targetUrl });
+    if (historyIndex < history.length - 1) {
+      const nextIndex = historyIndex + 1;
+      const targetUrl = history[nextIndex];
+      setHistoryIndex(nextIndex);
+      setUrlInput(targetUrl);
+      onUpdateFrame({ ...frame, url: targetUrl });
+      setReloadKey((k) => k + 1);
+      return;
+    }
+    try {
+      mainIframeRef.current?.contentWindow?.history.forward();
+      mobileIframeRef.current?.contentWindow?.history.forward();
+    } catch {
+      window.history.forward();
+    }
+  };
+
+  const handleRefresh = () => {
     setReloadKey((k) => k + 1);
   };
 
@@ -122,6 +191,241 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const mobileH = frame.mobileHeight || 844;
   const totalWidth = frame.hasMobile ? frame.width + mobileW + 24 : frame.width;
   const totalHeight = frame.hasMobile ? Math.max(frame.height, mobileH) + 12 : frame.height;
+
+  const syncInternalUrl = (newUrl: string) => {
+    if (!newUrl || newUrl.includes('/api/proxy')) return;
+    setUrlInput(newUrl);
+    setHistory((prev) => {
+      if (prev[historyIndexRef.current] === newUrl) return prev;
+      const next = prev.slice(0, historyIndexRef.current + 1);
+      next.push(newUrl);
+      setHistoryIndex(next.length - 1);
+      return next;
+    });
+  };
+
+  const handleIframeLoad = (iframe: HTMLIFrameElement | null, isMain = true) => {
+    if (isMain) {
+      if (!initialLoadDoneRef.current) {
+        initialLoadDoneRef.current = true;
+      } else {
+        setIframeNavCount((c) => c + 1);
+      }
+    }
+    if (!iframe || !frame.useProxy) return;
+    try {
+      const win = iframe.contentWindow as (Window & typeof globalThis) | null;
+      const doc = iframe.contentDocument;
+      if (!win || !doc) return;
+
+      win.addEventListener('pointerdown', () => {
+        onSelectFrame(frame.id);
+      });
+
+      doc.addEventListener('contextmenu', (ev: MouseEvent) => {
+        ev.preventDefault();
+        const rect = iframe.getBoundingClientRect();
+        const absX = rect.left + ev.clientX * zoom;
+        const absY = rect.top + ev.clientY * zoom;
+        let localPos: { x: number; y: number } | undefined;
+        if (frameContainerRef.current) {
+          const cRect = frameContainerRef.current.getBoundingClientRect();
+          localPos = {
+            x: Math.round((absX - cRect.left) / zoom),
+            y: Math.round((absY - cRect.top) / zoom),
+          };
+        }
+        onSelectFrame(frame.id);
+        onContextMenuFrame({ clientX: absX, clientY: absY }, frame.id, localPos);
+      });
+
+      // Hook SPA pushState so client-side routes (Next.js/React) enable Back/Forward
+      const origPushState = win.history.pushState.bind(win.history);
+      win.history.pushState = (...args: Parameters<History['pushState']>) => {
+        origPushState(...args);
+        const target = args[2];
+        if (typeof target === 'string') {
+          try {
+            const base = new URL(frame.url);
+            const resolved = new URL(target, base).toString();
+            syncInternalUrl(resolved);
+          } catch {
+            // ignore
+          }
+        }
+      };
+
+      win.addEventListener('popstate', () => {
+        try {
+          const href = win.location.href;
+          if (href.includes('/api/proxy')) {
+            const u = new URL(href).searchParams.get('url');
+            if (u) syncInternalUrl(u);
+          } else {
+            syncInternalUrl(href);
+          }
+        } catch {
+          // ignore
+        }
+      });
+
+      // Intercept link clicks inside proxied pages so Back/Forward history tracks navigation
+      doc.addEventListener('click', (ev: MouseEvent) => {
+        if (ev.defaultPrevented) return;
+        const target = ev.target as Element | null;
+        const anchor = target?.closest('a') as HTMLAnchorElement | null;
+        if (!anchor || !anchor.href) return;
+        if (anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+        const hrefAttr = anchor.getAttribute('href') || '';
+        if (hrefAttr.startsWith('#') || hrefAttr.startsWith('javascript:')) return;
+        if (anchor.href.startsWith('http://') || anchor.href.startsWith('https://')) {
+          ev.preventDefault();
+          navigateToUrl(anchor.href);
+        }
+      });
+
+      win.addEventListener(
+        'wheel',
+        (ev: WheelEvent) => {
+          if (ev.ctrlKey || ev.metaKey) {
+            ev.preventDefault();
+            const rect = iframe.getBoundingClientRect();
+            const absX = rect.left + ev.clientX * zoom;
+            const absY = rect.top + ev.clientY * zoom;
+            onZoomAtPoint?.(absX, absY, ev.deltaY);
+          }
+        },
+        { passive: false },
+      );
+    } catch {
+      // Ignore cross-origin iframes
+    }
+  };
+
+  const handleRegionResizePointerDown = (
+    comment: CommentThread,
+    corner: 'nw' | 'ne' | 'sw' | 'se',
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const targetEl = e.currentTarget;
+    targetEl.setPointerCapture(e.pointerId);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = comment.x;
+    const origY = comment.y;
+    const origW = comment.width || 40;
+    const origH = comment.height || 40;
+    const minSize = 24;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - startX) / zoom);
+      const dy = Math.round((ev.clientY - startY) / zoom);
+
+      let nextX = origX;
+      let nextY = origY;
+      let nextW = origW;
+      let nextH = origH;
+
+      if (corner.includes('e')) {
+        nextW = Math.max(minSize, origW + dx);
+      }
+      if (corner.includes('s')) {
+        nextH = Math.max(minSize, origH + dy);
+      }
+      if (corner.includes('w')) {
+        const clampedDx = Math.min(dx, origW - minSize);
+        nextX = origX + clampedDx;
+        nextW = origW - clampedDx;
+      }
+      if (corner.includes('n')) {
+        const clampedDy = Math.min(dy, origH - minSize);
+        nextY = origY + clampedDy;
+        nextH = origH - clampedDy;
+      }
+
+      onUpdateComment({
+        ...comment,
+        x: nextX,
+        y: nextY,
+        width: nextW,
+        height: nextH,
+      });
+    };
+
+    const cleanup = () => {
+      targetEl.removeEventListener('pointermove', onMove);
+      targetEl.removeEventListener('pointerup', cleanup);
+      targetEl.removeEventListener('pointercancel', cleanup);
+      if (targetEl.hasPointerCapture(e.pointerId)) {
+        targetEl.releasePointerCapture(e.pointerId);
+      }
+    };
+
+    targetEl.addEventListener('pointermove', onMove);
+    targetEl.addEventListener('pointerup', cleanup);
+    targetEl.addEventListener('pointercancel', cleanup);
+  };
+
+  const handleRegionMovePointerDown = (
+    comment: CommentThread,
+    isActive: boolean,
+    e: React.PointerEvent<HTMLElement>,
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const targetEl = e.currentTarget;
+    targetEl.setPointerCapture(e.pointerId);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = comment.x;
+    const origY = comment.y;
+    let moved = false;
+    let latestX = origX;
+    let latestY = origY;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - startX) / zoom);
+      const dy = Math.round((ev.clientY - startY) / zoom);
+      if (Math.abs(ev.clientX - startX) >= 4 || Math.abs(ev.clientY - startY) >= 4) {
+        moved = true;
+      }
+      if (moved && !comment.resolved) {
+        latestX = origX + dx;
+        latestY = origY + dy;
+        onUpdateComment({
+          ...comment,
+          x: latestX,
+          y: latestY,
+        });
+      }
+    };
+
+    const cleanup = () => {
+      targetEl.removeEventListener('pointermove', onMove);
+      targetEl.removeEventListener('pointerup', cleanup);
+      targetEl.removeEventListener('pointercancel', cleanup);
+      if (targetEl.hasPointerCapture(e.pointerId)) {
+        targetEl.releasePointerCapture(e.pointerId);
+      }
+      if (!moved) {
+        onSelectComment(isActive ? null : comment.id);
+      } else if (onReassignComment && !comment.resolved) {
+        onReassignComment(
+          { ...comment, x: latestX, y: latestY },
+          frame.x + latestX,
+          frame.y + latestY,
+        );
+      }
+    };
+
+    targetEl.addEventListener('pointermove', onMove);
+    targetEl.addEventListener('pointerup', cleanup);
+    targetEl.addEventListener('pointercancel', cleanup);
+  };
 
   const handleHeaderPointerDown = (e: React.PointerEvent) => {
     if (tool === 'hand') return;
@@ -182,18 +486,129 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const handleOverlayClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
     onSelectFrame(frame.id);
-
-    if (tool === 'comment') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const localX = Math.round((e.clientX - rect.left) / zoom);
-      const localY = Math.round((e.clientY - rect.top) / zoom);
-      onCreateDraftPin(frame.id, localX, localY);
-    } else {
+    if (tool !== 'comment') {
       onSelectComment(null);
     }
   };
 
-  const handleOverlayWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+  const handleCommentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (tool !== 'comment' || e.button !== 0 || !frameContainerRef.current) return;
+    e.stopPropagation();
+    onSelectFrame(frame.id);
+
+    const containerRect = frameContainerRef.current.getBoundingClientRect();
+    const startX = Math.round((e.clientX - containerRect.left) / zoom);
+    const startY = Math.round((e.clientY - containerRect.top) / zoom);
+
+    let latestBox = { x: startX, y: startY, width: 0, height: 0 };
+    setDragBox(latestBox);
+
+    const onMove = (ev: PointerEvent) => {
+      const curX = Math.round((ev.clientX - containerRect.left) / zoom);
+      const curY = Math.round((ev.clientY - containerRect.top) / zoom);
+      latestBox = {
+        x: Math.min(startX, curX),
+        y: Math.min(startY, curY),
+        width: Math.abs(curX - startX),
+        height: Math.abs(curY - startY),
+      };
+      setDragBox(latestBox);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDragBox(null);
+      if (latestBox.width >= 8 && latestBox.height >= 8) {
+        onCreateDraftPin(
+          frame.id,
+          latestBox.x,
+          latestBox.y,
+          latestBox.width,
+          latestBox.height,
+        );
+      } else {
+        onCreateDraftPin(frame.id, startX, startY);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const scrollIframeAtPoint = (
+    targetIframe: HTMLIFrameElement | null,
+    e: React.WheelEvent<HTMLDivElement>,
+  ) => {
+    if (!targetIframe?.contentWindow) return false;
+    const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+    const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
+    try {
+      const win = targetIframe.contentWindow;
+      const doc = targetIframe.contentDocument;
+      if (doc) {
+        const rect = targetIframe.getBoundingClientRect();
+        const localX = (e.clientX - rect.left) / zoom;
+        const localY = (e.clientY - rect.top) / zoom;
+        let el: Element | null = doc.elementFromPoint(localX, localY);
+
+        while (el && el !== doc.documentElement && el !== doc.body) {
+          const style = win.getComputedStyle(el);
+          const canScrollY =
+            (style.overflowY === 'auto' ||
+              style.overflowY === 'scroll' ||
+              style.overflowY === 'overlay') &&
+            el.scrollHeight > el.clientHeight + 1;
+          const canScrollX =
+            (style.overflowX === 'auto' ||
+              style.overflowX === 'scroll' ||
+              style.overflowX === 'overlay') &&
+            el.scrollWidth > el.clientWidth + 1;
+
+          if ((canScrollY && dy !== 0) || (canScrollX && dx !== 0)) {
+            const prevTop = el.scrollTop;
+            const prevLeft = el.scrollLeft;
+            el.scrollTo({
+              top: canScrollY ? prevTop + dy : prevTop,
+              left: canScrollX ? prevLeft + dx : prevLeft,
+              behavior: 'instant' as ScrollBehavior,
+            });
+            if (el.scrollTop !== prevTop || el.scrollLeft !== prevLeft) {
+              return true;
+            }
+          }
+          el = el.parentElement;
+        }
+
+        const root = doc.scrollingElement || doc.documentElement || doc.body;
+        if (root) {
+          const prevTop = root.scrollTop;
+          const prevLeft = root.scrollLeft;
+          root.scrollTo({
+            top: prevTop + dy,
+            left: prevLeft + dx,
+            behavior: 'instant' as ScrollBehavior,
+          });
+          if (root.scrollTop !== prevTop || root.scrollLeft !== prevLeft) {
+            return true;
+          }
+        }
+      }
+      win.scrollBy({
+        left: dx,
+        top: dy,
+        behavior: 'instant' as ScrollBehavior,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleOverlayWheel = (
+    target: 'main' | 'mobile',
+    e: React.WheelEvent<HTMLDivElement>,
+  ) => {
     // Allow canvas zoom (Ctrl/Cmd + wheel) and Hand pan
     if (e.ctrlKey || e.metaKey || tool === 'hand') {
       return;
@@ -201,52 +616,26 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
     e.stopPropagation();
 
-    let targetIframe = mainIframeRef.current;
-    if (frame.hasMobile && mobileBoxRef.current) {
-      const mobileRect = mobileBoxRef.current.getBoundingClientRect();
-      if (
-        e.clientX >= mobileRect.left &&
-        e.clientX <= mobileRect.right &&
-        e.clientY >= mobileRect.top &&
-        e.clientY <= mobileRect.bottom
-      ) {
-        targetIframe = mobileIframeRef.current;
-      }
+    const targetIframe =
+      target === 'mobile' ? mobileIframeRef.current : mainIframeRef.current;
+
+    if (frame.useProxy && scrollIframeAtPoint(targetIframe, e)) {
+      return;
     }
 
-    if (frame.useProxy && targetIframe?.contentWindow) {
-      try {
-        targetIframe.contentWindow.scrollBy({
-          left: e.deltaX,
-          top: e.deltaY,
-          behavior: 'auto',
-        });
-        return;
-      } catch {
-        // Fallback below if cross-origin
-      }
-    }
-
-    // Fallback for Direct (cross-origin) mode: briefly let wheel events reach the iframe
+    // Fallback for Direct (cross-origin) mode: let wheel events reach the iframe immediately
     setWheelPassThrough(true);
     if (wheelTimerRef.current) {
       window.clearTimeout(wheelTimerRef.current);
     }
     wheelTimerRef.current = window.setTimeout(() => {
       setWheelPassThrough(false);
-    }, 300);
+    }, 1200);
   };
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    let normalized = urlInput.trim();
-    if (!normalized) return;
-    if (!/^https?:\/\//i.test(normalized)) {
-      normalized = `https://${normalized}`;
-    }
-    setUrlInput(normalized);
-    onUpdateFrame({ ...frame, url: normalized });
-    setReloadKey((k) => k + 1);
+    navigateToUrl(urlInput);
   };
 
   const applyPreset = (preset: Exclude<ViewportPreset, 'custom'>) => {
@@ -295,28 +684,38 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           </span>
         </div>
 
-        {/* URL bar + Navigation arrows */}
+        {/* URL bar + Browser Navigation (Back, Forward, Refresh) */}
         <div
-          className="flex items-center gap-1 flex-1 max-w-[320px]"
+          className="flex items-center gap-1 flex-1 max-w-[340px]"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             title="Atrás"
-            disabled={!canGoBack}
             onClick={handleGoBack}
-            className="p-1 rounded hover:bg-white/10 text-zinc-300 disabled:opacity-30 disabled:pointer-events-none"
+            className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
+              canGoBack ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
+            }`}
           >
             <ArrowLeft className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             title="Adelante"
-            disabled={!canGoForward}
             onClick={handleGoForward}
-            className="p-1 rounded hover:bg-white/10 text-zinc-300 disabled:opacity-30 disabled:pointer-events-none"
+            className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
+              canGoForward ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
+            }`}
           >
             <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Recargar página (Refresh)"
+            onClick={handleRefresh}
+            className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
           </button>
           <form onSubmit={handleUrlSubmit} className="flex-1 min-w-0">
             <input
@@ -410,15 +809,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
             {frame.useProxy ? 'Proxy' : 'Directo'}
           </button>
 
-          <button
-            type="button"
-            title="Recargar frame"
-            onClick={() => setReloadKey((k) => k + 1)}
-            className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
-          >
-            <RotateCw className="w-3.5 h-3.5" />
-          </button>
-
           <div className="relative">
             <button
               type="button"
@@ -466,6 +856,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
       {/* Unified Frame Viewport Container (encloses Desktop + optional Mobile) */}
       <div
+        ref={frameContainerRef}
+        onWheel={(e) => {
+          if (!e.ctrlKey && !e.metaKey && tool !== 'hand') {
+            e.stopPropagation();
+          }
+        }}
+        onPointerLeave={() => {
+          if (wheelPassThrough) setWheelPassThrough(false);
+        }}
         className={`relative rounded-xl overflow-visible shadow-2xl transition-shadow ${
           frame.hasMobile ? 'bg-[#18181b] p-1.5' : 'bg-white'
         } ${
@@ -487,6 +886,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
               src={iframeSrc}
               title={frame.title}
+              onLoad={() => handleIframeLoad(mainIframeRef.current)}
               className="w-full h-full border-0 bg-white"
               sandbox={
                 frame.useProxy
@@ -494,6 +894,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   : undefined
               }
             />
+            {(tool === 'comment' || tool === 'hand') && (
+              <div
+                onClick={handleOverlayClick}
+                onPointerDown={handleCommentPointerDown}
+                onWheel={(e) => handleOverlayWheel('main', e)}
+                style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
+                className={`absolute inset-0 ${
+                  tool === 'comment' ? 'cursor-crosshair bg-blue-500/[0.03]' : 'cursor-grab'
+                }`}
+              />
+            )}
           </div>
 
           {/* Enclosed Mobile Viewport */}
@@ -508,6 +919,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 key={`${frame.id}-mobile-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
                 src={iframeSrc}
                 title={`${frame.title} (Mobile)`}
+                onLoad={() => handleIframeLoad(mobileIframeRef.current, false)}
                 className="w-full h-full border-0 bg-white"
                 sandbox={
                   frame.useProxy
@@ -515,49 +927,115 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                     : undefined
                 }
               />
+              {(tool === 'comment' || tool === 'hand') && (
+                <div
+                  onClick={handleOverlayClick}
+                  onPointerDown={handleCommentPointerDown}
+                  onWheel={(e) => handleOverlayWheel('mobile', e)}
+                  style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
+                  className={`absolute inset-0 ${
+                    tool === 'comment' ? 'cursor-crosshair bg-blue-500/[0.03]' : 'cursor-grab'
+                  }`}
+                />
+              )}
             </div>
           )}
         </div>
 
-        {/* Transparent Interaction/Comment Overlay */}
-        {tool !== 'interact' && (
+        {/* Live Drag Selection Box for Comment Region */}
+        {dragBox && dragBox.width > 0 && dragBox.height > 0 && (
           <div
-            onClick={handleOverlayClick}
-            onWheel={handleOverlayWheel}
-            onPointerDown={(e) => {
-              if (tool === 'select') {
-                handleHeaderPointerDown(e);
-              }
+            className="absolute z-20 pointer-events-none border-2 border-blue-500 bg-blue-500/15 rounded-md"
+            style={{
+              left: dragBox.x,
+              top: dragBox.y,
+              width: dragBox.width,
+              height: dragBox.height,
             }}
-            style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
-            className={`absolute inset-0 rounded-md ${
-              tool === 'comment'
-                ? 'cursor-crosshair bg-blue-500/[0.03]'
-                : tool === 'hand'
-                  ? 'cursor-grab'
-                  : 'cursor-default'
-            }`}
           />
         )}
 
-        {/* Comment Pins */}
+        {/* Comment Pins & Region Boxes */}
         {comments.map((comment, idx) => {
           const isActive = activeCommentId === comment.id;
+          const hasRegion =
+            typeof comment.width === 'number' &&
+            typeof comment.height === 'number' &&
+            comment.width > 0 &&
+            comment.height > 0;
           return (
-            <div
-              key={comment.id}
-              className="absolute z-20"
-              style={{ left: comment.x, top: comment.y }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectComment(isActive ? null : comment.id);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              {/* Pin bubble */}
+            <React.Fragment key={comment.id}>
+              {hasRegion && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
+                  className={`absolute z-10 rounded-md border-2 transition-opacity ${
+                    comment.resolved
+                      ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
+                      : isActive
+                        ? 'opacity-100 cursor-move'
+                        : 'opacity-75 hover:opacity-100 cursor-pointer'
+                  }`}
+                  style={{
+                    left: comment.x,
+                    top: comment.y,
+                    width: comment.width,
+                    height: comment.height,
+                    borderColor: comment.resolved ? undefined : comment.color,
+                    backgroundColor: comment.resolved ? undefined : `${comment.color}1a`,
+                  }}
+                >
+                  {isActive && !comment.resolved && (
+                    <>
+                      <div
+                        onPointerDown={(e) =>
+                          handleRegionResizePointerDown(comment, 'nw', e)
+                        }
+                        title="Redimensionar recuadro"
+                        className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                        style={{ borderColor: comment.color }}
+                      />
+                      <div
+                        onPointerDown={(e) =>
+                          handleRegionResizePointerDown(comment, 'ne', e)
+                        }
+                        title="Redimensionar recuadro"
+                        className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                        style={{ borderColor: comment.color }}
+                      />
+                      <div
+                        onPointerDown={(e) =>
+                          handleRegionResizePointerDown(comment, 'sw', e)
+                        }
+                        title="Redimensionar recuadro"
+                        className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                        style={{ borderColor: comment.color }}
+                      />
+                      <div
+                        onPointerDown={(e) =>
+                          handleRegionResizePointerDown(comment, 'se', e)
+                        }
+                        title="Redimensionar recuadro"
+                        className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                        style={{ borderColor: comment.color }}
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+              <div
+                className="absolute z-20"
+                style={{ left: comment.x, top: comment.y }}
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+              {/* Pin bubble (draggable to move pin + region box) */}
               <button
                 type="button"
+                onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
                 className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none shadow-lg border-2 text-xs font-bold transition-transform hover:scale-110 ${
+                  comment.resolved ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+                } ${
                   comment.resolved
                     ? 'bg-zinc-700 border-zinc-400 text-zinc-300 opacity-70'
                     : isActive
@@ -572,10 +1050,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 {comment.resolved ? <Check className="w-3.5 h-3.5" /> : idx + 1}
               </button>
 
-              {/* Thread Popover */}
+              {/* Thread Popover (always outside the region box) */}
               {isActive && (
                 <div
-                  className="absolute left-5 top-0 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  className="absolute top-0 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  style={{ left: hasRegion ? (comment.width || 0) + 14 : 20 }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between mb-2">
@@ -657,17 +1136,30 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 </div>
               )}
             </div>
+            </React.Fragment>
           );
         })}
 
-        {/* Draft Pin Input */}
+        {/* Draft Pin / Region Box Input */}
         {draftPin && draftPin.frameId === frame.id && (
-          <div
-            className="absolute z-30"
-            style={{ left: draftPin.x, top: draftPin.y }}
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
+          <>
+            {draftPin.width && draftPin.height && (
+              <div
+                className="absolute z-20 pointer-events-none border-2 border-blue-500 bg-blue-500/15 rounded-md"
+                style={{
+                  left: draftPin.x,
+                  top: draftPin.y,
+                  width: draftPin.width,
+                  height: draftPin.height,
+                }}
+              />
+            )}
+            <div
+              className="absolute z-30"
+              style={{ left: draftPin.x, top: draftPin.y }}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
             <div className="-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none bg-blue-500 border-2 border-white shadow-lg">
               <MessageSquare className="w-3.5 h-3.5 text-white" />
             </div>
@@ -678,7 +1170,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 onSubmitDraftComment(draftText.trim());
                 setDraftText('');
               }}
-              className="absolute left-5 top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
+              style={{ left: draftPin.width ? draftPin.width + 14 : 20 }}
+              className="absolute top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
             >
               <textarea
                 autoFocus
@@ -717,6 +1210,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               </div>
             </form>
           </div>
+          </>
         )}
 
         {/* Resize Handle (bottom-right) */}

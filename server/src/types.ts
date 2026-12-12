@@ -30,6 +30,9 @@ export interface CommentThread {
   x: number;
   /** Y coordinate relative to the frame's top-left corner */
   y: number;
+  /** Optional region box dimensions for Figma-style area comments */
+  width?: number;
+  height?: number;
   author: string;
   color: string;
   text: string;

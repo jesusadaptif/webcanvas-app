@@ -26,6 +26,8 @@ export interface CommentThread {
   frameId: string;
   x: number;
   y: number;
+  width?: number;
+  height?: number;
   author: string;
   color: string;
   text: string;

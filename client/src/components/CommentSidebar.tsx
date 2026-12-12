@@ -26,7 +26,9 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   );
 
   const getFrameTitle = (frameId: string) =>
-    frames.find((f) => f.id === frameId)?.title || 'Frame';
+    frameId === 'canvas'
+      ? 'Canvas libre'
+      : frames.find((f) => f.id === frameId)?.title || 'Page';
 
   return (
     <aside className="w-72 bg-[#252525] border-l border-white/10 flex flex-col h-full shrink-0 z-20">

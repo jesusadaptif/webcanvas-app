@@ -18,6 +18,7 @@ import {
   FoldHorizontal,
 } from 'lucide-react';
 import { AddFrameModal } from './components/AddFrameModal';
+import { CanvasCommentLayer } from './components/CanvasCommentLayer';
 import { CommentSidebar } from './components/CommentSidebar';
 import { FrameSidebar } from './components/FrameSidebar';
 import { PageContextMenu } from './components/PageContextMenu';
@@ -77,7 +78,13 @@ export default function App() {
   const [spacePressed, setSpacePressed] = useState(false);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
-  const [draftPin, setDraftPin] = useState<{ frameId: string; x: number; y: number } | null>(null);
+  const [draftPin, setDraftPin] = useState<{
+    frameId: string;
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
+  } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [presenceCount, setPresenceCount] = useState(1);
@@ -88,8 +95,15 @@ export default function App() {
     frameId: string;
     x: number;
     y: number;
+    localPos?: { x: number; y: number };
   } | null>(null);
   const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
+  const [canvasDragBox, setCanvasDragBox] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   // Canvas viewport state
   const [pan, setPan] = useState({ x: 40, y: 40 });
@@ -311,21 +325,26 @@ export default function App() {
         setTool('comment');
       } else if (e.key.toLowerCase() === 'i') {
         setTool('interact');
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedFrameId) {
-        e.preventDefault();
-        pushUndoSnapshot(project);
-        setProject((prev) =>
-          prev
-            ? {
-                ...prev,
-                frames: prev.frames.filter((f) => f.id !== selectedFrameId),
-                comments: prev.comments.filter((c) => c.frameId !== selectedFrameId),
-              }
-            : prev,
-        );
-        sendWs({ type: 'frame:delete', frameId: selectedFrameId });
-        setSelectedFrameId(null);
-        setContextMenu(null);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (activeCommentId) {
+          e.preventDefault();
+          handleDeleteComment(activeCommentId);
+        } else if (selectedFrameId) {
+          e.preventDefault();
+          pushUndoSnapshot(project);
+          setProject((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  frames: prev.frames.filter((f) => f.id !== selectedFrameId),
+                  comments: prev.comments.filter((c) => c.frameId !== selectedFrameId),
+                }
+              : prev,
+          );
+          sendWs({ type: 'frame:delete', frameId: selectedFrameId });
+          setSelectedFrameId(null);
+          setContextMenu(null);
+        }
       }
     };
 
@@ -341,26 +360,34 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [selectedFrameId, sendWs, project, pushUndoSnapshot, handleUndo]);
+  }, [selectedFrameId, activeCommentId, sendWs, project, pushUndoSnapshot, handleUndo]);
+
+  const zoomAtPoint = useCallback(
+    (clientX: number, clientY: number, deltaY: number) => {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const mouseX = clientX - rect.left;
+      const mouseY = clientY - rect.top;
+
+      setZoom((prevZoom) => {
+        const delta = -deltaY * 0.0015;
+        const nextZoom = Math.min(2.5, Math.max(0.15, prevZoom * (1 + delta)));
+        const ratio = nextZoom / prevZoom;
+        setPan((prevPan) => ({
+          x: mouseX - (mouseX - prevPan.x) * ratio,
+          y: mouseY - (mouseY - prevPan.y) * ratio,
+        }));
+        return nextZoom;
+      });
+    },
+    [],
+  );
 
   // Wheel pan & Ctrl+wheel zoom
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-
-      const delta = -e.deltaY * 0.0015;
-      const nextZoom = Math.min(2.5, Math.max(0.15, zoom * (1 + delta)));
-      const ratio = nextZoom / zoom;
-
-      setPan({
-        x: mouseX - (mouseX - pan.x) * ratio,
-        y: mouseY - (mouseY - pan.y) * ratio,
-      });
-      setZoom(nextZoom);
+      zoomAtPoint(e.clientX, e.clientY, e.deltaY);
     } else {
       setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
     }
@@ -380,6 +407,53 @@ export default function App() {
         origY: pan.y,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
+    } else if (effectiveTool === 'comment' && e.button === 0 && canvasRef.current) {
+      setSelectedFrameId(null);
+      const rect = canvasRef.current.getBoundingClientRect();
+      const startX = Math.round((e.clientX - rect.left - pan.x) / zoom);
+      const startY = Math.round((e.clientY - rect.top - pan.y) / zoom);
+      const targetEl = e.currentTarget;
+      targetEl.setPointerCapture(e.pointerId);
+
+      let latestBox = { x: startX, y: startY, width: 0, height: 0 };
+      setCanvasDragBox(latestBox);
+
+      const onMove = (ev: PointerEvent) => {
+        const curX = Math.round((ev.clientX - rect.left - pan.x) / zoom);
+        const curY = Math.round((ev.clientY - rect.top - pan.y) / zoom);
+        latestBox = {
+          x: Math.min(startX, curX),
+          y: Math.min(startY, curY),
+          width: Math.abs(curX - startX),
+          height: Math.abs(curY - startY),
+        };
+        setCanvasDragBox(latestBox);
+      };
+
+      const cleanup = () => {
+        targetEl.removeEventListener('pointermove', onMove);
+        targetEl.removeEventListener('pointerup', cleanup);
+        targetEl.removeEventListener('pointercancel', cleanup);
+        if (targetEl.hasPointerCapture(e.pointerId)) {
+          targetEl.releasePointerCapture(e.pointerId);
+        }
+        setCanvasDragBox(null);
+        if (latestBox.width >= 8 && latestBox.height >= 8) {
+          setDraftPin({
+            frameId: 'canvas',
+            x: latestBox.x,
+            y: latestBox.y,
+            width: latestBox.width,
+            height: latestBox.height,
+          });
+        } else {
+          setDraftPin({ frameId: 'canvas', x: startX, y: startY });
+        }
+      };
+
+      targetEl.addEventListener('pointermove', onMove);
+      targetEl.addEventListener('pointerup', cleanup);
+      targetEl.addEventListener('pointercancel', cleanup);
     } else {
       setSelectedFrameId(null);
     }
@@ -556,6 +630,8 @@ export default function App() {
       frameId: draftPin.frameId,
       x: draftPin.x,
       y: draftPin.y,
+      width: draftPin.width,
+      height: draftPin.height,
       author: userName,
       color: identity.color,
       text,
@@ -601,9 +677,27 @@ export default function App() {
     const target = project.comments.find((c) => c.id === commentId);
     if (!target) return;
     const updated: CommentThread = { ...target, resolved: !target.resolved };
-    setProject({
-      ...project,
-      comments: project.comments.map((c) => (c.id === commentId ? updated : c)),
+    setProject((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        comments: prev.comments.map((c) => (c.id === commentId ? updated : c)),
+      };
+      persistViaHttp(next);
+      return next;
+    });
+    sendWs({ type: 'comment:update', comment: updated });
+  };
+
+  const handleUpdateComment = (updated: CommentThread) => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        comments: prev.comments.map((c) => (c.id === updated.id ? updated : c)),
+      };
+      persistViaHttp(next);
+      return next;
     });
     sendWs({ type: 'comment:update', comment: updated });
   };
@@ -618,11 +712,57 @@ export default function App() {
     sendWs({ type: 'comment:delete', commentId });
   };
 
+  const handleReassignComment = (
+    comment: CommentThread,
+    worldX: number,
+    worldY: number,
+  ) => {
+    if (!project) return;
+    const centerX = worldX + (comment.width || 0) / 2;
+    const centerY = worldY + (comment.height || 0) / 2;
+
+    const targetFrame = project.frames.find((f) => {
+      const spanW = f.hasMobile ? f.width + (f.mobileWidth || 390) + 24 : f.width;
+      const spanH = f.hasMobile ? Math.max(f.height, f.mobileHeight || 844) + 12 : f.height;
+      return (
+        centerX >= f.x &&
+        centerX <= f.x + spanW &&
+        centerY >= f.y &&
+        centerY <= f.y + spanH
+      );
+    });
+
+    const reassigned: CommentThread = targetFrame
+      ? {
+          ...comment,
+          frameId: targetFrame.id,
+          x: Math.round(worldX - targetFrame.x),
+          y: Math.round(worldY - targetFrame.y),
+        }
+      : {
+          ...comment,
+          frameId: 'canvas',
+          x: Math.round(worldX),
+          y: Math.round(worldY),
+        };
+
+    handleUpdateComment(reassigned);
+  };
+
   const focusComment = (comment: CommentThread) => {
     if (!project || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    if (comment.frameId === 'canvas') {
+      setPan({
+        x: rect.width / 2 - comment.x * zoom,
+        y: rect.height / 2 - comment.y * zoom,
+      });
+      setSelectedFrameId(null);
+      setActiveCommentId(comment.id);
+      return;
+    }
     const frame = project.frames.find((f) => f.id === comment.frameId);
     if (!frame) return;
-    const rect = canvasRef.current.getBoundingClientRect();
     const targetWorldX = frame.x + comment.x;
     const targetWorldY = frame.y + comment.y;
     setPan({
@@ -762,9 +902,13 @@ export default function App() {
     });
   };
 
-  const handleOpenContextMenu = (e: React.MouseEvent, frameId: string) => {
+  const handleOpenContextMenu = (
+    pos: { clientX: number; clientY: number },
+    frameId: string,
+    localPos?: { x: number; y: number },
+  ) => {
     setSelectedFrameId(frameId);
-    setContextMenu({ frameId, x: e.clientX, y: e.clientY });
+    setContextMenu({ frameId, x: pos.clientX, y: pos.clientY, localPos });
   };
 
   const contextMenuFrame = contextMenu
@@ -773,181 +917,180 @@ export default function App() {
 
   return (
     <div className="flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden">
-      {/* Top Figma-style Header */}
-      <header className="h-12 bg-[#252525] border-b border-white/10 px-3 flex items-center justify-between gap-3 shrink-0 z-30">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 font-semibold text-sm text-white shrink-0">
-            <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center">
-              <Layers className="w-4 h-4 text-white" />
-            </div>
-            <span className="hidden sm:inline">WebCanvas</span>
+      {/* Top Figma-style Header (responsive wrap aligned left, no squishing) */}
+      <header className="min-h-12 bg-[#252525] border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-start gap-2.5 shrink-0 z-30">
+        {/* Brand */}
+        <div className="flex items-center gap-2 font-semibold text-sm text-white shrink-0 whitespace-nowrap">
+          <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4 text-white" />
           </div>
+          <span className="hidden sm:inline">WebCanvas</span>
+        </div>
 
-          <div className="h-4 w-px bg-white/10" />
+        <div className="h-4 w-px bg-white/10 shrink-0 hidden sm:block" />
 
-          {/* Project Name & ID */}
-          <div className="flex items-center gap-2 min-w-0">
-            <input
-              type="text"
-              value={project?.name || ''}
-              onChange={(e) => {
-                const name = e.target.value;
-                setProject((p) => (p ? { ...p, name } : p));
-                sendWs({ type: 'project:rename', name });
-              }}
-              className="bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-medium text-white focus:outline-none max-w-[160px]"
-            />
-            <span className="px-2 py-0.5 rounded bg-white/10 text-[11px] font-mono text-zinc-300 shrink-0">
-              ID: {projectId}
-            </span>
-          </div>
-
-          {/* Join / New Project */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (joinIdInput.trim()) {
-                switchProject(joinIdInput);
-                setJoinIdInput('');
-              }
+        {/* Project Name & ID (never squished) */}
+        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+          <input
+            type="text"
+            value={project?.name || ''}
+            onChange={(e) => {
+              const name = e.target.value;
+              setProject((p) => (p ? { ...p, name } : p));
+              sendWs({ type: 'project:rename', name });
             }}
-            className="hidden md:flex items-center gap-1"
-          >
-            <input
-              type="text"
-              value={joinIdInput}
-              onChange={(e) => setJoinIdInput(e.target.value)}
-              placeholder="Ir a ID..."
-              className="w-24 bg-black/30 border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
-            />
-          </form>
-
-          <button
-            type="button"
-            onClick={handleCreateNewProject}
-            title="Crear nuevo proyecto con ID único"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 shrink-0"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Nuevo</span>
-          </button>
+            className="w-28 sm:w-36 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-medium text-white focus:outline-none shrink-0"
+          />
+          <span className="px-2 py-0.5 rounded bg-white/10 text-[11px] font-mono text-zinc-300 shrink-0 whitespace-nowrap">
+            ID: {projectId}
+          </span>
         </div>
 
-        {/* Center: Add Web Page & Separate/Join Views */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-sm cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Agregar Web
-          </button>
-          <button
-            type="button"
-            onClick={toggleSeparateViews}
-            title={
-              viewsSeparated
-                ? 'Juntar versiones Desktop y Mobile lado a lado'
-                : 'Separar versiones Desktop y Mobile en el canvas'
+        {/* Join / New Project */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (joinIdInput.trim()) {
+              switchProject(joinIdInput);
+              setJoinIdInput('');
             }
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
-              viewsSeparated
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
-                : 'bg-white/5 border-white/10 text-zinc-200 hover:bg-white/10'
-            }`}
-          >
-            {viewsSeparated ? (
-              <>
-                <FoldHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Juntar vistas</span>
-              </>
-            ) : (
-              <>
-                <UnfoldHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Separar vistas</span>
-              </>
-            )}
-          </button>
+          }}
+          className="flex items-center gap-1 shrink-0"
+        >
+          <input
+            type="text"
+            value={joinIdInput}
+            onChange={(e) => setJoinIdInput(e.target.value)}
+            placeholder="Ir a ID..."
+            className="w-24 bg-black/30 border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500 shrink-0"
+          />
+        </form>
+
+        <button
+          type="button"
+          onClick={handleCreateNewProject}
+          title="Crear nuevo proyecto con ID único"
+          className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 shrink-0 whitespace-nowrap cursor-pointer"
+        >
+          <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+          <span>Nuevo</span>
+        </button>
+
+        {/* Add Web Page & Separate/Join Views */}
+        <button
+          type="button"
+          onClick={() => setShowAddModal(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span>Agregar Web</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSeparateViews}
+          title={
+            viewsSeparated
+              ? 'Juntar versiones Desktop y Mobile lado a lado'
+              : 'Separar versiones Desktop y Mobile en el canvas'
+          }
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            viewsSeparated
+              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+              : 'bg-white/5 border-white/10 text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          {viewsSeparated ? (
+            <>
+              <FoldHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Juntar vistas</span>
+            </>
+          ) : (
+            <>
+              <UnfoldHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Separar vistas</span>
+            </>
+          )}
+        </button>
+
+        {/* Collaborator name */}
+        <div
+          className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-black/25 border border-white/10 text-xs shrink-0 whitespace-nowrap"
+          title="Tu nombre visible en comentarios y cursor"
+        >
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: identity.color }}
+          />
+          <input
+            type="text"
+            value={userName}
+            onChange={(e) => {
+              setUserName(e.target.value);
+              localStorage.setItem(
+                'webcanvas_identity',
+                JSON.stringify({ ...identity, name: e.target.value }),
+              );
+            }}
+            className="w-24 bg-transparent text-xs text-zinc-200 focus:outline-none"
+          />
         </div>
 
-        {/* Right: Collaborators, Share & Zoom */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div
-            className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md bg-black/25 border border-white/10 text-xs"
-            title="Tu nombre visible en comentarios y cursor"
-          >
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: identity.color }}
-            />
-            <input
-              type="text"
-              value={userName}
-              onChange={(e) => {
-                setUserName(e.target.value);
-                localStorage.setItem(
-                  'webcanvas_identity',
-                  JSON.stringify({ ...identity, name: e.target.value }),
-                );
-              }}
-              className="w-24 bg-transparent text-xs text-zinc-200 focus:outline-none"
-            />
-          </div>
+        {/* Presence count */}
+        <div
+          className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 text-xs text-zinc-300 shrink-0 whitespace-nowrap"
+          title="Personas conectadas en este proyecto"
+        >
+          <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>{presenceCount}</span>
+        </div>
 
-          <div
-            className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 text-xs text-zinc-300"
-            title="Personas conectadas en este proyecto"
-          >
-            <Users className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{presenceCount}</span>
-          </div>
+        {/* Share */}
+        <button
+          type="button"
+          onClick={handleCopyShareLink}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
+        >
+          {copiedLink ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>¡Copiado!</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+              <span>Compartir</span>
+            </>
+          )}
+        </button>
 
+        {/* Zoom controls */}
+        <div className="flex items-center gap-1 bg-black/30 border border-white/10 rounded-lg px-1.5 py-0.5 text-xs shrink-0 whitespace-nowrap">
           <button
             type="button"
-            onClick={handleCopyShareLink}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
+            onClick={() => setZoom((z) => Math.max(0.15, z - 0.1))}
+            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
           >
-            {copiedLink ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>¡Copiado!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Compartir</span>
-              </>
-            )}
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
-
-          <div className="hidden sm:flex items-center gap-1 bg-black/30 border border-white/10 rounded-lg px-1.5 py-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.15, z - 0.1))}
-              className="p-1 text-zinc-400 hover:text-white"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-11 text-center font-mono text-[11px]">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2.5, z + 0.1))}
-              className="p-1 text-zinc-400 hover:text-white"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={fitToScreen}
-              title="Ajustar todo en pantalla (Fit to Screen)"
-              className="p-1 text-zinc-400 hover:text-white"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <span className="w-11 text-center font-mono text-[11px]">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.5, z + 0.1))}
+            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={fitToScreen}
+            title="Ajustar todo en pantalla (Fit to Screen)"
+            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
         </div>
       </header>
 
@@ -1001,20 +1144,39 @@ export default function App() {
                 reloadToken={reloadTokens[frame.id] || 0}
                 onSelectFrame={setSelectedFrameId}
                 onContextMenuFrame={handleOpenContextMenu}
+                onZoomAtPoint={zoomAtPoint}
                 onUpdateFrame={handleUpdateFrame}
                 onDuplicateFrame={handleDuplicateFrame}
                 onDeleteFrame={handleDeleteFrame}
                 onSelectComment={setActiveCommentId}
-                onCreateDraftPin={(frameId, x, y) => {
+                onCreateDraftPin={(frameId, x, y, width, height) => {
                   setActiveCommentId(null);
-                  setDraftPin({ frameId, x, y });
+                  setDraftPin({ frameId, x, y, width, height });
                 }}
                 onSubmitDraftComment={handleSubmitDraftComment}
                 onCancelDraft={() => setDraftPin(null)}
                 onReplyComment={handleReplyComment}
                 onToggleResolveComment={handleToggleResolve}
+                onUpdateComment={handleUpdateComment}
+                onReassignComment={handleReassignComment}
               />
             ))}
+
+            {/* Free-floating Canvas Comments */}
+            <CanvasCommentLayer
+              comments={(project?.comments || []).filter((c) => c.frameId === 'canvas')}
+              zoom={zoom}
+              activeCommentId={activeCommentId}
+              draftPin={draftPin}
+              canvasDragBox={canvasDragBox}
+              onSelectComment={setActiveCommentId}
+              onUpdateComment={handleUpdateComment}
+              onReassignComment={handleReassignComment}
+              onSubmitDraftComment={handleSubmitDraftComment}
+              onCancelDraft={() => setDraftPin(null)}
+              onReplyComment={handleReplyComment}
+              onToggleResolveComment={handleToggleResolve}
+            />
 
             {/* Collaborator Live Cursors */}
             {Object.values(cursors).map((c) => (
@@ -1120,7 +1282,16 @@ export default function App() {
           }}
           onComment={() => {
             setSelectedFrameId(contextMenuFrame.id);
-            setTool('comment');
+            if (contextMenu.localPos) {
+              setActiveCommentId(null);
+              setDraftPin({
+                frameId: contextMenuFrame.id,
+                x: contextMenu.localPos.x,
+                y: contextMenu.localPos.y,
+              });
+            } else {
+              setTool('comment');
+            }
           }}
           onReload={() =>
             setReloadTokens((prev) => ({

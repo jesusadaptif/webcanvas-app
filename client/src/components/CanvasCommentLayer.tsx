@@ -1,0 +1,397 @@
+import React, { useState } from 'react';
+import { Check, MessageSquare, Send, X } from 'lucide-react';
+import type { CommentThread } from '../types';
+
+interface CanvasCommentLayerProps {
+  comments: CommentThread[];
+  zoom: number;
+  activeCommentId: string | null;
+  draftPin: {
+    frameId: string;
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
+  } | null;
+  canvasDragBox: { x: number; y: number; width: number; height: number } | null;
+  onSelectComment: (commentId: string | null) => void;
+  onUpdateComment: (comment: CommentThread) => void;
+  onReassignComment: (comment: CommentThread, worldX: number, worldY: number) => void;
+  onSubmitDraftComment: (text: string) => void;
+  onCancelDraft: () => void;
+  onReplyComment: (commentId: string, text: string) => void;
+  onToggleResolveComment: (commentId: string) => void;
+}
+
+export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
+  comments,
+  zoom,
+  activeCommentId,
+  draftPin,
+  canvasDragBox,
+  onSelectComment,
+  onUpdateComment,
+  onReassignComment,
+  onSubmitDraftComment,
+  onCancelDraft,
+  onReplyComment,
+  onToggleResolveComment,
+}) => {
+  const [draftText, setDraftText] = useState('');
+  const [replyText, setReplyText] = useState('');
+
+  const handleResizePointerDown = (
+    comment: CommentThread,
+    corner: 'nw' | 'ne' | 'sw' | 'se',
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const targetEl = e.currentTarget;
+    targetEl.setPointerCapture(e.pointerId);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = comment.x;
+    const origY = comment.y;
+    const origW = comment.width || 40;
+    const origH = comment.height || 40;
+    const minSize = 24;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - startX) / zoom);
+      const dy = Math.round((ev.clientY - startY) / zoom);
+      let nextX = origX;
+      let nextY = origY;
+      let nextW = origW;
+      let nextH = origH;
+
+      if (corner.includes('e')) nextW = Math.max(minSize, origW + dx);
+      if (corner.includes('s')) nextH = Math.max(minSize, origH + dy);
+      if (corner.includes('w')) {
+        const clamped = Math.min(dx, origW - minSize);
+        nextX = origX + clamped;
+        nextW = origW - clamped;
+      }
+      if (corner.includes('n')) {
+        const clamped = Math.min(dy, origH - minSize);
+        nextY = origY + clamped;
+        nextH = origH - clamped;
+      }
+
+      onUpdateComment({ ...comment, x: nextX, y: nextY, width: nextW, height: nextH });
+    };
+
+    const cleanup = () => {
+      targetEl.removeEventListener('pointermove', onMove);
+      targetEl.removeEventListener('pointerup', cleanup);
+      targetEl.removeEventListener('pointercancel', cleanup);
+      if (targetEl.hasPointerCapture(e.pointerId)) {
+        targetEl.releasePointerCapture(e.pointerId);
+      }
+    };
+
+    targetEl.addEventListener('pointermove', onMove);
+    targetEl.addEventListener('pointerup', cleanup);
+    targetEl.addEventListener('pointercancel', cleanup);
+  };
+
+  const handleMovePointerDown = (
+    comment: CommentThread,
+    isActive: boolean,
+    e: React.PointerEvent<HTMLElement>,
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const targetEl = e.currentTarget;
+    targetEl.setPointerCapture(e.pointerId);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = comment.x;
+    const origY = comment.y;
+    let moved = false;
+    let latestX = origX;
+    let latestY = origY;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - startX) / zoom);
+      const dy = Math.round((ev.clientY - startY) / zoom);
+      if (Math.abs(ev.clientX - startX) >= 4 || Math.abs(ev.clientY - startY) >= 4) {
+        moved = true;
+      }
+      if (moved && !comment.resolved) {
+        latestX = origX + dx;
+        latestY = origY + dy;
+        onUpdateComment({ ...comment, x: latestX, y: latestY });
+      }
+    };
+
+    const cleanup = () => {
+      targetEl.removeEventListener('pointermove', onMove);
+      targetEl.removeEventListener('pointerup', cleanup);
+      targetEl.removeEventListener('pointercancel', cleanup);
+      if (targetEl.hasPointerCapture(e.pointerId)) {
+        targetEl.releasePointerCapture(e.pointerId);
+      }
+      if (!moved) {
+        onSelectComment(isActive ? null : comment.id);
+      } else if (!comment.resolved) {
+        onReassignComment({ ...comment, x: latestX, y: latestY }, latestX, latestY);
+      }
+    };
+
+    targetEl.addEventListener('pointermove', onMove);
+    targetEl.addEventListener('pointerup', cleanup);
+    targetEl.addEventListener('pointercancel', cleanup);
+  };
+
+  return (
+    <>
+      {canvasDragBox && canvasDragBox.width > 0 && canvasDragBox.height > 0 && (
+        <div
+          className="absolute z-20 pointer-events-none border-2 border-blue-500 bg-blue-500/15 rounded-md"
+          style={{
+            left: canvasDragBox.x,
+            top: canvasDragBox.y,
+            width: canvasDragBox.width,
+            height: canvasDragBox.height,
+          }}
+        />
+      )}
+
+      {comments.map((comment, idx) => {
+        const isActive = activeCommentId === comment.id;
+        const hasRegion =
+          typeof comment.width === 'number' &&
+          typeof comment.height === 'number' &&
+          comment.width > 0 &&
+          comment.height > 0;
+
+        return (
+          <React.Fragment key={comment.id}>
+            {hasRegion && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => handleMovePointerDown(comment, isActive, e)}
+                className={`absolute z-10 rounded-md border-2 transition-opacity ${
+                  comment.resolved
+                    ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
+                    : isActive
+                      ? 'opacity-100 cursor-move'
+                      : 'opacity-75 hover:opacity-100 cursor-pointer'
+                }`}
+                style={{
+                  left: comment.x,
+                  top: comment.y,
+                  width: comment.width,
+                  height: comment.height,
+                  borderColor: comment.resolved ? undefined : comment.color,
+                  backgroundColor: comment.resolved ? undefined : `${comment.color}1a`,
+                }}
+              >
+                {isActive && !comment.resolved && (
+                  <>
+                    <div
+                      onPointerDown={(e) => handleResizePointerDown(comment, 'nw', e)}
+                      className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                      style={{ borderColor: comment.color }}
+                    />
+                    <div
+                      onPointerDown={(e) => handleResizePointerDown(comment, 'ne', e)}
+                      className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                      style={{ borderColor: comment.color }}
+                    />
+                    <div
+                      onPointerDown={(e) => handleResizePointerDown(comment, 'sw', e)}
+                      className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                      style={{ borderColor: comment.color }}
+                    />
+                    <div
+                      onPointerDown={(e) => handleResizePointerDown(comment, 'se', e)}
+                      className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                      style={{ borderColor: comment.color }}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
+            <div
+              className="absolute z-20"
+              style={{ left: comment.x, top: comment.y }}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onPointerDown={(e) => handleMovePointerDown(comment, isActive, e)}
+                className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none shadow-lg border-2 text-xs font-bold transition-transform hover:scale-110 ${
+                  comment.resolved ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+                } ${
+                  comment.resolved
+                    ? 'bg-zinc-700 border-zinc-400 text-zinc-300 opacity-70'
+                    : 'border-white text-white'
+                }`}
+                style={{ backgroundColor: comment.resolved ? undefined : comment.color }}
+              >
+                {comment.resolved ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+              </button>
+
+              {isActive && (
+                <div
+                  className="absolute top-0 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  style={{ left: hasRegion ? (comment.width || 0) + 14 : 20 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: comment.color }}
+                      />
+                      <span className="text-xs font-semibold text-white">
+                        {comment.author}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onToggleResolveComment(comment.id)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 ${
+                          comment.resolved
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-white/10 text-zinc-200 hover:bg-emerald-500/20 hover:text-emerald-300'
+                        }`}
+                      >
+                        <Check className="w-3 h-3" />
+                        {comment.resolved ? 'Resuelto' : 'Resolver'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectComment(null)}
+                        className="p-1 text-zinc-400 hover:text-white rounded"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
+                    {comment.text}
+                  </p>
+                  {comment.replies.length > 0 && (
+                    <div className="space-y-2 border-t border-white/10 pt-2 mb-2.5 max-h-36 overflow-y-auto">
+                      {comment.replies.map((r) => (
+                        <div key={r.id} className="text-xs">
+                          <span className="font-semibold mr-1.5" style={{ color: r.color }}>
+                            {r.author}
+                          </span>
+                          <span className="text-zinc-300">{r.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!replyText.trim()) return;
+                      onReplyComment(comment.id, replyText.trim());
+                      setReplyText('');
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Responder..."
+                      className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="submit"
+                      className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          </React.Fragment>
+        );
+      })}
+
+      {draftPin && draftPin.frameId === 'canvas' && (
+        <>
+          {draftPin.width && draftPin.height && (
+            <div
+              className="absolute z-20 pointer-events-none border-2 border-blue-500 bg-blue-500/15 rounded-md"
+              style={{
+                left: draftPin.x,
+                top: draftPin.y,
+                width: draftPin.width,
+                height: draftPin.height,
+              }}
+            />
+          )}
+          <div
+            className="absolute z-30"
+            style={{ left: draftPin.x, top: draftPin.y }}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none bg-blue-500 border-2 border-white shadow-lg">
+              <MessageSquare className="w-3.5 h-3.5 text-white" />
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!draftText.trim()) return;
+                onSubmitDraftComment(draftText.trim());
+                setDraftText('');
+              }}
+              style={{ left: draftPin.width ? draftPin.width + 14 : 20 }}
+              className="absolute top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
+            >
+              <textarea
+                autoFocus
+                rows={2}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                placeholder="Escribe tu comentario en el canvas..."
+                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (draftText.trim()) {
+                      onSubmitDraftComment(draftText.trim());
+                      setDraftText('');
+                    }
+                  }
+                }}
+              />
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftText('');
+                    onCancelDraft();
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-1 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white"
+                >
+                  Publicar
+                </button>
+              </div>
+            </form>
+          </div>
+        </>
+      )}
+    </>
+  );
+};
