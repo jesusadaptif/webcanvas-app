@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   Check,
   Copy,
   FolderPlus,
@@ -22,7 +23,7 @@ import {
 import { AddFrameModal } from './components/AddFrameModal';
 import { AuthModal } from './components/AuthModal';
 import { CanvasCommentLayer } from './components/CanvasCommentLayer';
-import { CommentSidebar } from './components/CommentSidebar';
+import { CommentSidebar, commentMentionsUser } from './components/CommentSidebar';
 import { FrameSidebar } from './components/FrameSidebar';
 import { PageContextMenu } from './components/PageContextMenu';
 import { ShareModal } from './components/ShareModal';
@@ -88,6 +89,14 @@ export default function App() {
   const [userColor, setUserColor] = useState(identity.color);
   const [showIdentityModal, setShowIdentityModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [seenMentionIds, setSeenMentionIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('webcanvas_seen_mentions') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
@@ -1065,6 +1074,28 @@ export default function App() {
     ? project?.frames.find((f) => f.id === contextMenu.frameId) || null
     : null;
 
+  const mentionNotifications = useMemo(() => {
+    if (!project) return [];
+    return project.comments.filter(
+      (c) => !c.resolved && commentMentionsUser(c, userName),
+    );
+  }, [project, userName]);
+
+  const unreadMentionsCount = useMemo(
+    () => mentionNotifications.filter((c) => !seenMentionIds.includes(c.id)).length,
+    [mentionNotifications, seenMentionIds],
+  );
+
+  const markMentionsAsSeen = (ids: string[]) => {
+    const merged = Array.from(new Set([...seenMentionIds, ...ids]));
+    setSeenMentionIds(merged);
+    try {
+      localStorage.setItem('webcanvas_seen_mentions', JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+  };
+
   const mentionSuggestions = useMemo(() => {
     const names = new Set<string>();
     if (userName) names.add(userName);
@@ -1206,6 +1237,81 @@ export default function App() {
             {authUser ? userName : 'Iniciar sesión'}
           </span>
         </button>
+
+        {/* Notifications Bell (Unread Mentions) */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowNotifications((v) => !v)}
+            className="relative flex items-center justify-center p-1.5 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-zinc-300 hover:text-white cursor-pointer"
+            title="Notificaciones de menciones"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            {unreadMentionsCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-[10px] font-bold text-white flex items-center justify-center">
+                {unreadMentionsCount}
+              </span>
+            )}
+          </button>
+
+          {showNotifications && (
+            <div className="absolute right-0 top-9 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
+              <div className="flex items-center justify-between px-2 py-1.5 border-b border-white/10 mb-1">
+                <span className="text-xs font-semibold text-white">
+                  Menciones para ti ({mentionNotifications.length})
+                </span>
+                {unreadMentionsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      markMentionsAsSeen(mentionNotifications.map((c) => c.id))
+                    }
+                    className="text-[10px] text-blue-400 hover:underline cursor-pointer"
+                  >
+                    Marcar leídas
+                  </button>
+                )}
+              </div>
+              {mentionNotifications.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-4 px-2">
+                  No tienes menciones pendientes con @{userName}.
+                </p>
+              ) : (
+                <div className="max-h-60 overflow-y-auto space-y-1">
+                  {mentionNotifications.map((c) => {
+                    const isUnread = !seenMentionIds.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          markMentionsAsSeen([c.id]);
+                          focusComment(c);
+                          setShowNotifications(false);
+                        }}
+                        className={`w-full text-left p-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                          isUnread
+                            ? 'bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40'
+                            : 'hover:bg-white/5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <span className="font-semibold text-white truncate">
+                            {c.author}
+                          </span>
+                          {isUnread && (
+                            <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-zinc-300 line-clamp-2">{c.text}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Presence count */}
         <div
@@ -1468,6 +1574,7 @@ export default function App() {
             comments={project?.comments || []}
             frames={project?.frames || []}
             activeCommentId={activeCommentId}
+            currentUserName={userName}
             onSelectComment={focusComment}
             onToggleResolve={handleToggleResolve}
             onDeleteComment={handleDeleteComment}

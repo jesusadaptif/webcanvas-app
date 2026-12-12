@@ -1,21 +1,31 @@
 import React, { useState } from 'react';
-import { CheckCircle2, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
+import { AtSign, CheckCircle2, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
 import type { CommentThread, WebFrame } from '../types';
 
 interface CommentSidebarProps {
   comments: CommentThread[];
   frames: WebFrame[];
   activeCommentId: string | null;
+  currentUserName: string;
   onSelectComment: (comment: CommentThread) => void;
   onToggleResolve: (commentId: string) => void;
   onDeleteComment: (commentId: string) => void;
   onCollapse: () => void;
 }
 
+export function commentMentionsUser(comment: CommentThread, userName: string): boolean {
+  const clean = userName.trim().toLowerCase();
+  if (!clean) return false;
+  const needle = `@${clean}`;
+  if (comment.text.toLowerCase().includes(needle)) return true;
+  return comment.replies.some((r) => r.text.toLowerCase().includes(needle));
+}
+
 export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   comments,
   frames,
   activeCommentId,
+  currentUserName,
   onSelectComment,
   onToggleResolve,
   onDeleteComment,
@@ -23,13 +33,18 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
 }) => {
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
   const [authorFilter, setAuthorFilter] = useState<string>('all');
+  const [onlyMyMentions, setOnlyMyMentions] = useState(false);
 
   const authors = Array.from(new Set(comments.map((c) => c.author))).sort();
+  const mentionsCount = comments.filter((c) =>
+    commentMentionsUser(c, currentUserName),
+  ).length;
 
   const filtered = comments.filter((c) => {
     const matchesStatus = filter === 'open' ? !c.resolved : c.resolved;
     const matchesAuthor = authorFilter === 'all' || c.author === authorFilter;
-    return matchesStatus && matchesAuthor;
+    const matchesMention = !onlyMyMentions || commentMentionsUser(c, currentUserName);
+    return matchesStatus && matchesAuthor && matchesMention;
   });
 
   const getFrameTitle = (frameId: string) =>
@@ -84,20 +99,36 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           </button>
         </div>
 
-        {authors.length > 0 && (
-          <select
-            value={authorFilter}
-            onChange={(e) => setAuthorFilter(e.target.value)}
-            className="w-full bg-[#1e1e1e] border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOnlyMyMentions((v) => !v)}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer shrink-0 transition-colors ${
+              onlyMyMentions
+                ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Filtrar comentarios donde te mencionaron"
           >
-            <option value="all">Todas las personas ({comments.length})</option>
-            {authors.map((author) => (
-              <option key={author} value={author}>
-                {author} ({comments.filter((c) => c.author === author).length})
-              </option>
-            ))}
-          </select>
-        )}
+            <AtSign className="w-3 h-3" />
+            <span>Para mí ({mentionsCount})</span>
+          </button>
+
+          {authors.length > 0 && (
+            <select
+              value={authorFilter}
+              onChange={(e) => setAuthorFilter(e.target.value)}
+              className="flex-1 min-w-0 bg-[#1e1e1e] border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+            >
+              <option value="all">Todas las personas ({comments.length})</option>
+              {authors.map((author) => (
+                <option key={author} value={author}>
+                  {author} ({comments.filter((c) => c.author === author).length})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {/* Comments list */}
