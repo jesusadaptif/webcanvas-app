@@ -41,6 +41,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     currentUser?.name || (initialName.startsWith('Invitado ') ? '' : initialName),
   );
   const [color, setColor] = useState(currentUser?.color || initialColor);
+  const [allCommentsEmail, setAllCommentsEmail] = useState(
+    currentUser?.emailPrefs?.allComments ?? true,
+  );
+  const [mentionsOnlyEmail, setMentionsOnlyEmail] = useState(
+    currentUser?.emailPrefs?.mentionsOnly ?? true,
+  );
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -58,7 +64,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         credentials: 'include',
-        body: JSON.stringify({ name: name.trim() || currentUser.name, color }),
+        body: JSON.stringify({
+          name: name.trim() || currentUser.name,
+          color,
+          emailPrefs: {
+            allComments: allCommentsEmail,
+            mentionsOnly: mentionsOnlyEmail,
+          },
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -175,8 +188,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           ) : (
             <form onSubmit={handleProfileSave} className="space-y-4">
-              <div className="text-xs text-zinc-400">
-                Conectado como <span className="text-zinc-200 font-medium">{currentUser.email}</span>
+              <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                <span className="truncate">
+                  Conectado como{' '}
+                  <span className="text-zinc-200 font-medium">{currentUser.email}</span>
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
+                    currentUser.emailVerified
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {currentUser.emailVerified ? 'Verificado' : 'Sin confirmar'}
+                </span>
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-300 mb-1.5">
@@ -206,6 +231,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     />
                   ))}
                 </div>
+              </div>
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <div className="text-xs font-medium text-zinc-300">
+                  Notificaciones por Email
+                </div>
+                <label className="flex items-start gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allCommentsEmail}
+                    onChange={(e) => setAllCommentsEmail(e.target.checked)}
+                    className="mt-0.5 rounded border-white/20 bg-black/40 text-blue-500"
+                  />
+                  <span>Recibir correo ante cualquier comentario nuevo en mis proyectos</span>
+                </label>
+                <label className="flex items-start gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mentionsOnlyEmail}
+                    onChange={(e) => setMentionsOnlyEmail(e.target.checked)}
+                    className="mt-0.5 rounded border-white/20 bg-black/40 text-blue-500"
+                  />
+                  <span>Recibir correo cuando me mencionen directamente (@nombre)</span>
+                </label>
               </div>
               {error && <p className="text-xs text-red-400">{error}</p>}
               <div className="flex items-center justify-between pt-2">

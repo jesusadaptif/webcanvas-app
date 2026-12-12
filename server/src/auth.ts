@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import type { UserAccount } from './types.js';
+import type { EmailPrefs, UserAccount } from './types.js';
 
 export interface PublicUser {
   id: string;
   email: string;
   name: string;
   color: string;
+  emailVerified?: boolean;
+  emailPrefs: EmailPrefs;
 }
 
 const SESSION_SECRET =
@@ -98,5 +100,7 @@ export function toPublicUser(user: UserAccount): PublicUser {
     email: user.email,
     name: user.name,
     color: user.color,
+    emailVerified: Boolean(user.emailVerified),
+    emailPrefs: user.emailPrefs || { allComments: true, mentionsOnly: true },
   };
 }

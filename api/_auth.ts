@@ -1,12 +1,19 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+export interface EmailPrefs {
+  allComments: boolean;
+  mentionsOnly: boolean;
+}
+
 export interface UserAccount {
   id: string;
   email: string;
   name: string;
   color: string;
   passwordHash: string;
+  emailVerified?: boolean;
+  emailPrefs?: EmailPrefs;
   createdAt: string;
 }
 
@@ -15,6 +22,8 @@ export interface PublicUser {
   email: string;
   name: string;
   color: string;
+  emailVerified?: boolean;
+  emailPrefs: EmailPrefs;
 }
 
 const SESSION_SECRET =
@@ -109,5 +118,7 @@ export function toPublicUser(user: UserAccount): PublicUser {
     email: user.email,
     name: user.name,
     color: user.color,
+    emailVerified: Boolean(user.emailVerified),
+    emailPrefs: user.emailPrefs || { allComments: true, mentionsOnly: true },
   };
 }

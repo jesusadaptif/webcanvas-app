@@ -40,11 +40,18 @@ export interface CommentThread {
   replies: CommentReply[];
 }
 
+export interface EmailPrefs {
+  allComments: boolean;
+  mentionsOnly: boolean;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
   name: string;
   color: string;
+  emailVerified?: boolean;
+  emailPrefs?: EmailPrefs;
 }
 
 export interface ProjectData {

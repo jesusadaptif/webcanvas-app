@@ -801,7 +801,15 @@ export default function App() {
     const nextProject = { ...project, comments: [...project.comments, newComment] };
     setProject(nextProject);
     sendWs({ type: 'comment:add', comment: newComment });
-    persistViaHttp(nextProject);
+    fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      credentials: 'include',
+      body: JSON.stringify({
+        comments: nextProject.comments,
+        notifyComment: { author: userName, text },
+      }),
+    }).catch(() => {});
     setDraftPin(null);
     setActiveCommentId(newComment.id);
     setTool('select');
@@ -824,11 +832,21 @@ export default function App() {
         },
       ],
     };
+    const nextComments = project.comments.map((c) => (c.id === commentId ? updated : c));
     setProject({
       ...project,
-      comments: project.comments.map((c) => (c.id === commentId ? updated : c)),
+      comments: nextComments,
     });
     sendWs({ type: 'comment:update', comment: updated });
+    fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      credentials: 'include',
+      body: JSON.stringify({
+        comments: nextComments,
+        notifyComment: { author: userName, text },
+      }),
+    }).catch(() => {});
   };
 
   const handleToggleResolve = (commentId: string) => {

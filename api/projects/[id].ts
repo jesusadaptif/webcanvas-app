@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extractSessionToken, verifySessionToken } from '../_auth.js';
+import { sendCommentNotificationEmail } from '../_mailer.js';
 import {
   deleteProjectFromStore,
   getProjectFromStore,
@@ -11,7 +12,12 @@ import {
 
 function readJsonBody(
   req: IncomingMessage,
-): Promise<Partial<ProjectData> & { inviteEmail?: string }> {
+): Promise<
+  Partial<ProjectData> & {
+    inviteEmail?: string;
+    notifyComment?: { author: string; text: string };
+  }
+> {
   return new Promise((resolve) => {
     let body = '';
     req.on('data', (chunk) => {
@@ -76,6 +82,35 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     existing.updatedAt = new Date().toISOString();
     await saveProjectToStore(existing);
+
+    if (body.notifyComment && body.notifyComment.text) {
+      const { author, text } = body.notifyComment;
+      const memberIds = new Set(existing.memberIds || []);
+      if (existing.ownerId) memberIds.add(existing.ownerId);
+      const proto = (req.headers['x-forwarded-proto'] as string) || 'https';
+      const host = req.headers.host || 'webcanvas-app.vercel.app';
+      const projectUrl = `${proto}://${host}/p/${encodeURIComponent(existing.id)}`;
+
+      await Promise.all(
+        Array.from(memberIds).map(async (mId) => {
+          const member = await getUserByIdFromStore(mId);
+          if (!member || member.name.toLowerCase() === author.toLowerCase()) return;
+          const prefs = member.emailPrefs || { allComments: true, mentionsOnly: true };
+          const isMention = text.toLowerCase().includes(`@${member.name.toLowerCase()}`);
+          if (prefs.allComments || (prefs.mentionsOnly && isMention)) {
+            await sendCommentNotificationEmail({
+              to: member.email,
+              recipientName: member.name,
+              authorName: author,
+              projectName: existing.name,
+              projectUrl,
+              commentText: text,
+              isMention,
+            });
+          }
+        }),
+      );
+    }
 
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json');

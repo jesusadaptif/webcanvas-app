@@ -15,6 +15,10 @@ import {
   verifyPassword,
   verifySessionToken,
 } from './auth.js';
+import {
+  sendCommentNotificationEmail,
+  sendRegistrationConfirmationEmail,
+} from './mailer.js';
 import type { CommentThread, ProjectData, UserAccount, WebFrame } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -124,6 +128,32 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/auth/verify', (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  const userId = token ? verifySessionToken(token) : null;
+  const user = userId ? findUserById(userId) : null;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (!user) {
+    res.status(400).send('<h2>Enlace inválido o expirado.</h2>');
+    return;
+  }
+  user.emailVerified = true;
+  usersByEmail[user.email] = user;
+  saveUsers(usersByEmail);
+  res.send(`
+    <!doctype html>
+    <html>
+      <body style="font-family:system-ui,sans-serif;background:#18181b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;">
+        <div style="max-width:420px;padding:24px;background:#27272a;border-radius:16px;">
+          <h2 style="margin:0 0 8px;">¡Correo confirmado!</h2>
+          <p style="margin:0 0 18px;font-size:14px;color:#d4d4d8;">Tu cuenta (${user.email}) ha sido verificada correctamente.</p>
+          <a href="/" style="display:inline-block;padding:10px 18px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px;">Ir a WebCanvas</a>
+        </div>
+      </body>
+    </html>
+  `);
+});
+
 app.get('/api/auth/me', (req, res) => {
   const user = getRequestUser(req);
   res.json({ user: user ? toPublicUser(user) : null });
@@ -155,12 +185,18 @@ app.post('/api/auth/register', (req, res) => {
     name,
     color,
     passwordHash: hashPassword(password),
+    emailVerified: false,
+    emailPrefs: { allComments: true, mentionsOnly: true },
     createdAt: new Date().toISOString(),
   };
   usersByEmail[email] = user;
   saveUsers(usersByEmail);
 
   const token = signSessionToken(user.id);
+  const host = req.headers.host || 'localhost:5173';
+  const verifyUrl = `${req.protocol}://${host}/api/auth/verify?token=${encodeURIComponent(token)}`;
+  void sendRegistrationConfirmationEmail({ to: user.email, name: user.name, verifyUrl });
+
   setSessionCookie(res, token);
   res.status(201).json({ user: toPublicUser(user), token });
 });
@@ -190,6 +226,19 @@ app.put('/api/auth/profile', (req, res) => {
   }
   if (typeof req.body?.color === 'string' && req.body.color) {
     user.color = req.body.color;
+  }
+  if (req.body?.emailPrefs && typeof req.body.emailPrefs === 'object') {
+    const prefs = req.body.emailPrefs as { allComments?: boolean; mentionsOnly?: boolean };
+    user.emailPrefs = {
+      allComments:
+        typeof prefs.allComments === 'boolean'
+          ? prefs.allComments
+          : user.emailPrefs?.allComments ?? true,
+      mentionsOnly:
+        typeof prefs.mentionsOnly === 'boolean'
+          ? prefs.mentionsOnly
+          : user.emailPrefs?.mentionsOnly ?? true,
+    };
   }
   usersByEmail[user.email] = user;
   saveUsers(usersByEmail);
@@ -263,8 +312,9 @@ app.get('/api/projects/:id', (req, res) => {
 
 app.put('/api/projects/:id', (req, res) => {
   const project = getOrCreateProject(req.params.id);
-  const { name, frames, comments, inviteEmail } = req.body as Partial<ProjectData> & {
+  const { name, frames, comments, inviteEmail, notifyComment } = req.body as Partial<ProjectData> & {
     inviteEmail?: string;
+    notifyComment?: { author: string; text: string };
   };
   if (typeof name === 'string') project.name = name;
   if (Array.isArray(frames)) project.frames = frames;
@@ -283,6 +333,33 @@ app.put('/api/projects/:id', (req, res) => {
   }
   project.updatedAt = new Date().toISOString();
   saveProjects(projects);
+
+  if (notifyComment?.text) {
+    const { author, text } = notifyComment;
+    const memberIds = new Set(project.memberIds || []);
+    if (project.ownerId) memberIds.add(project.ownerId);
+    const host = req.headers.host || 'localhost:5173';
+    const projectUrl = `${req.protocol}://${host}/p/${encodeURIComponent(project.id)}`;
+
+    for (const mId of memberIds) {
+      const member = findUserById(mId);
+      if (!member || member.name.toLowerCase() === author.toLowerCase()) continue;
+      const prefs = member.emailPrefs || { allComments: true, mentionsOnly: true };
+      const isMention = text.toLowerCase().includes(`@${member.name.toLowerCase()}`);
+      if (prefs.allComments || (prefs.mentionsOnly && isMention)) {
+        void sendCommentNotificationEmail({
+          to: member.email,
+          recipientName: member.name,
+          authorName: author,
+          projectName: project.name,
+          projectUrl,
+          commentText: text,
+          isMention,
+        });
+      }
+    }
+  }
+
   res.json(project);
 });
 
