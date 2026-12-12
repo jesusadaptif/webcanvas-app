@@ -151,6 +151,10 @@ export default function App() {
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const headerLeftRef = useRef<HTMLDivElement>(null);
+  const headerRightRef = useRef<HTMLDivElement>(null);
+  const [headerScale, setHeaderScale] = useState(1);
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0, origX: 0, origY: 0 });
   const undoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
@@ -169,6 +173,34 @@ export default function App() {
   useEffect(() => {
     fetchProjects();
   }, [fetchProjects, projectId]);
+
+  // Proportionally scale the top bar when viewport width is smaller than its natural width
+  useEffect(() => {
+    const updateHeaderScale = () => {
+      const header = headerRef.current;
+      const leftEl = headerLeftRef.current;
+      const rightEl = headerRightRef.current;
+      if (!header || !leftEl || !rightEl) return;
+      const availW = header.clientWidth - 16; // px-2 = 8px each side
+      const naturalW = leftEl.scrollWidth + rightEl.scrollWidth + 16;
+      if (availW > 0 && naturalW > availW) {
+        setHeaderScale(Math.max(0.4, availW / naturalW));
+      } else {
+        setHeaderScale(1);
+      }
+    };
+
+    updateHeaderScale();
+    const ro = new ResizeObserver(updateHeaderScale);
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (headerLeftRef.current) ro.observe(headerLeftRef.current);
+    if (headerRightRef.current) ro.observe(headerRightRef.current);
+    window.addEventListener('resize', updateHeaderScale);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateHeaderScale);
+    };
+  }, [project?.name, projectId, viewsSeparated, userName, copiedLink]);
 
   const sendWs = useCallback((payload: unknown) => {
     const ws = wsRef.current;
@@ -1148,9 +1180,20 @@ export default function App() {
 
   return (
     <div className="flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden">
-      {/* Top Figma-style Header (responsive wrap, full width without blank right gap) */}
-      <header className="min-h-12 bg-[#252525] border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0 z-30">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Top Figma-style Header (single horizontal row, edge-to-edge, proportional auto-scale) */}
+      <header
+        ref={headerRef}
+        className="h-12 w-full bg-[#252525] border-b border-white/10 px-2 flex items-center shrink-0 z-30"
+      >
+        <div
+          style={{
+            transform: headerScale < 1 ? `scale(${headerScale})` : undefined,
+            transformOrigin: 'left center',
+            width: headerScale < 1 ? `${100 / headerScale}%` : '100%',
+          }}
+          className="flex items-center justify-between gap-3 whitespace-nowrap shrink-0"
+        >
+        <div ref={headerLeftRef} className="flex items-center gap-2 shrink-0">
         {/* Brand */}
         <div className="flex items-center gap-2 font-semibold text-sm text-white shrink-0 whitespace-nowrap">
           <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shrink-0">
@@ -1256,7 +1299,7 @@ export default function App() {
 
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={headerRightRef} className="flex items-center gap-2 shrink-0">
         {/* Collaborator profile button */}
         <button
           type="button"
@@ -1401,6 +1444,7 @@ export default function App() {
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
+        </div>
         </div>
         </div>
       </header>
