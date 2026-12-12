@@ -371,9 +371,11 @@ app.put('/api/projects/:id', (req, res) => {
 
     for (const mId of memberIds) {
       const member = findUserById(mId);
-      if (!member || member.name.toLowerCase() === author.toLowerCase()) continue;
+      if (!member) continue;
       const prefs = member.emailPrefs || { allComments: true, mentionsOnly: true };
       const isMention = text.toLowerCase().includes(`@${member.name.toLowerCase()}`);
+      const isSelf = member.name.toLowerCase() === author.toLowerCase();
+      if (isSelf && !isMention && memberIds.size > 1) continue;
       if (prefs.allComments || (prefs.mentionsOnly && isMention)) {
         void sendCommentNotificationEmail({
           to: member.email,

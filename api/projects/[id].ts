@@ -94,9 +94,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       await Promise.all(
         Array.from(memberIds).map(async (mId) => {
           const member = await getUserByIdFromStore(mId);
-          if (!member || member.name.toLowerCase() === author.toLowerCase()) return;
+          if (!member) return;
           const prefs = member.emailPrefs || { allComments: true, mentionsOnly: true };
           const isMention = text.toLowerCase().includes(`@${member.name.toLowerCase()}`);
+          const isSelf = member.name.toLowerCase() === author.toLowerCase();
+          // Always send if explicitly @mentioned; for general comments skip self when other members exist
+          if (isSelf && !isMention && memberIds.size > 1) return;
           if (prefs.allComments || (prefs.mentionsOnly && isMention)) {
             await sendCommentNotificationEmail({
               to: member.email,
