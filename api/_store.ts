@@ -93,6 +93,14 @@ function getRedisConfig(): { url: string; token: string } | null {
   return null;
 }
 
+function parseStoredProject(raw: string): ProjectData {
+  let parsed: unknown = JSON.parse(raw);
+  if (typeof parsed === 'string') {
+    parsed = JSON.parse(parsed);
+  }
+  return parsed as ProjectData;
+}
+
 export async function getProjectFromStore(id: string): Promise<ProjectData> {
   const redis = getRedisConfig();
   if (redis) {
@@ -103,7 +111,7 @@ export async function getProjectFromStore(id: string): Promise<ProjectData> {
       if (res.ok) {
         const json = (await res.json()) as { result?: string | null };
         if (json.result) {
-          return JSON.parse(json.result) as ProjectData;
+          return parseStoredProject(json.result);
         }
       }
     } catch {
@@ -130,9 +138,12 @@ export async function listProjectsFromStore(): Promise<
   const redis = getRedisConfig();
   if (redis) {
     try {
-      const keysRes = await fetch(`${redis.url}/keys/webcanvas:*`, {
-        headers: { Authorization: `Bearer ${redis.token}` },
-      });
+      const keysRes = await fetch(
+        `${redis.url}/keys/${encodeURIComponent('webcanvas:*')}`,
+        {
+          headers: { Authorization: `Bearer ${redis.token}` },
+        },
+      );
       if (keysRes.ok) {
         const keysJson = (await keysRes.json()) as { result?: string[] };
         const keys = keysJson.result || [];
@@ -145,16 +156,16 @@ export async function listProjectsFromStore(): Promise<
               if (!r.ok) return null;
               const j = (await r.json()) as { result?: string | null };
               if (!j.result) return null;
-              return JSON.parse(j.result) as ProjectData;
+              return parseStoredProject(j.result);
             }),
           );
           return items
-            .filter((p): p is ProjectData => Boolean(p))
+            .filter((p): p is ProjectData => Boolean(p && p.id && Array.isArray(p.frames)))
             .map((p) => ({
               id: p.id,
               name: p.name,
               framesCount: p.frames.length,
-              openCommentsCount: p.comments.filter((c) => !c.resolved).length,
+              openCommentsCount: (p.comments || []).filter((c) => !c.resolved).length,
               updatedAt: p.updatedAt,
             }))
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -187,7 +198,7 @@ export async function saveProjectToStore(project: ProjectData): Promise<void> {
           Authorization: `Bearer ${redis.token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(JSON.stringify(project)),
+        body: JSON.stringify(project),
       });
     } catch {
       // ignore
