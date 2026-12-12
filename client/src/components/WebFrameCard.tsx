@@ -75,6 +75,8 @@ interface WebFrameCardProps {
   onToggleResolveComment: (commentId: string) => void;
   onUpdateComment: (comment: CommentThread) => void;
   onReassignComment?: (comment: CommentThread, worldX: number, worldY: number) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export const WebFrameCard: React.FC<WebFrameCardProps> = ({
@@ -102,9 +104,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   onToggleResolveComment,
   onUpdateComment,
   onReassignComment,
+  onUndo,
+  onRedo,
 }) => {
   const [urlInput, setUrlInput] = useState(frame.url);
+  const [mobileUrlInput, setMobileUrlInput] = useState(frame.mobileUrl || frame.url);
   const [reloadKey, setReloadKey] = useState(0);
+  const [mobileReloadKey, setMobileReloadKey] = useState(0);
   const [draftText, setDraftText, clearDraftText] = useDraftStorage(
     `webcanvas_draft_new_${frame.id}`,
   );
@@ -246,9 +252,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const getScrollForViewport = (vp: 'main' | 'mobile') =>
     vp === 'mobile' ? mobileScroll : mainScroll;
 
+  React.useEffect(() => {
+    setMobileUrlInput(frame.mobileUrl || frame.url);
+  }, [frame.mobileUrl, frame.url]);
+
   const iframeSrc = frame.useProxy
     ? `/api/proxy?url=${encodeURIComponent(frame.url)}`
     : frame.url;
+  const mobileEffectiveUrl = frame.mobileUrl || frame.url;
+  const mobileIframeSrc = frame.useProxy
+    ? `/api/proxy?url=${encodeURIComponent(mobileEffectiveUrl)}`
+    : mobileEffectiveUrl;
 
   const mobileW = frame.mobileWidth || 390;
   const mobileH = frame.mobileHeight || 844;
@@ -283,6 +297,31 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
       win.addEventListener('pointerdown', () => {
         onSelectFrame(frame.id);
+      });
+
+      win.addEventListener('keydown', (ev: KeyboardEvent) => {
+        const el = ev.target as HTMLElement | null;
+        const isTyping =
+          el &&
+          (el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.isContentEditable);
+        if (isTyping) return;
+
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+          ev.preventDefault();
+          if (ev.shiftKey) {
+            onRedo?.();
+          } else {
+            onUndo?.();
+          }
+        } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') {
+          ev.preventDefault();
+          onRedo?.();
+        } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
+          ev.preventDefault();
+          onDeleteFrame(frame.id);
+        }
       });
 
       const readScroll = (ev?: Event) => {
@@ -784,200 +823,297 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
         onContextMenuFrame(e, frame.id);
       }}
     >
-      {/* Frame Top Bar (Figma-like label & quick controls) */}
-      <div
-        onPointerDown={handleHeaderPointerDown}
-        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 mb-1.5 rounded-lg border text-xs transition-colors ${
-          tool === 'hand' ? 'cursor-grab' : 'cursor-move'
-        } ${
-          isSelected
-            ? 'bg-[#2c2c2c] border-blue-500/80 text-white shadow-lg'
-            : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
-        }`}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span className="font-medium truncate max-w-[140px]">{frame.title}</span>
-          <span className="text-[11px] text-zinc-500 shrink-0">
-            {frame.hasMobile
-              ? `${frame.width}×${frame.height} + ${mobileW}×${mobileH}`
-              : `${frame.width}×${frame.height}`}
-          </span>
-        </div>
-
-        {/* URL bar + Browser Navigation (Back, Forward, Refresh) */}
+      {/* Separate Top Option Bars for Desktop and Mobile (even when connected) */}
+      <div className="flex items-start gap-1.5 mb-1.5" style={{ width: totalWidth }}>
+        {/* Main / Desktop Top Bar */}
         <div
-          className="flex items-center gap-1 flex-1 max-w-[340px]"
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={handleHeaderPointerDown}
+          style={{ width: frame.hasMobile ? frame.width + 6 : totalWidth }}
+          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors shrink-0 ${
+            tool === 'hand' ? 'cursor-grab' : 'cursor-move'
+          } ${
+            isSelected
+              ? 'bg-[#2c2c2c] border-blue-500/80 text-white shadow-lg'
+              : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
+          }`}
         >
-          <button
-            type="button"
-            title="Atrás"
-            onClick={handleGoBack}
-            className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
-              canGoBack ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
-            }`}
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            title="Adelante"
-            onClick={handleGoForward}
-            className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
-              canGoForward ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
-            }`}
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            title="Recargar página (Refresh)"
-            onClick={handleRefresh}
-            className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
-          >
-            <RotateCw className="w-3.5 h-3.5" />
-          </button>
-          <form onSubmit={handleUrlSubmit} className="flex-1 min-w-0">
-            <input
-              type="text"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://..."
-              className="w-full bg-black/35 border border-white/10 rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
-            />
-          </form>
-        </div>
-
-        {/* Quick actions */}
-        <div
-          className="flex items-center gap-1 shrink-0"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            title="Desktop (1280×800)"
-            onClick={() => applyPreset('desktop')}
-            className={`p-1 rounded hover:bg-white/10 ${
-              frame.preset === 'desktop' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
-            }`}
-          >
-            <Monitor className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            title="Tablet (768×1024)"
-            onClick={() => applyPreset('tablet')}
-            className={`p-1 rounded hover:bg-white/10 ${
-              frame.preset === 'tablet' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
-            }`}
-          >
-            <Tablet className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            title="Mobile (390×844)"
-            onClick={() => applyPreset('mobile')}
-            className={`p-1 rounded hover:bg-white/10 ${
-              frame.preset === 'mobile' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
-            }`}
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="w-px h-3.5 bg-white/10 mx-0.5" />
-
-          <button
-            type="button"
-            title={
-              frame.hasMobile
-                ? 'Ocultar vista Mobile dentro del frame'
-                : 'Incluir vista Mobile dentro del frame'
-            }
-            onClick={() =>
-              onUpdateFrame({
-                ...frame,
-                hasMobile: !frame.hasMobile,
-                mobileWidth: frame.mobileWidth || 390,
-                mobileHeight: frame.mobileHeight || 844,
-              })
-            }
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 border ${
-              frame.hasMobile
-                ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
-                : 'border-zinc-600 bg-zinc-800 text-zinc-400'
-            }`}
-          >
-            <Smartphone className="w-3 h-3" />
-            +Mobile
-          </button>
-
-          <button
-            type="button"
-            title={
-              frame.useProxy
-                ? 'Modo Proxy activo (evita bloqueos X-Frame-Options). Clic para Directo.'
-                : 'Modo Directo activo. Clic para usar Proxy.'
-            }
-            onClick={() => onUpdateFrame({ ...frame, useProxy: !frame.useProxy })}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 border ${
-              frame.useProxy
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                : 'border-zinc-600 bg-zinc-800 text-zinc-400'
-            }`}
-          >
-            <Shield className="w-3 h-3" />
-            {frame.useProxy ? 'Proxy' : 'Directo'}
-          </button>
-
-          <div className="relative">
-            <button
-              type="button"
-              title="Duplicar frame en otra resolución"
-              onClick={() => setShowDupMenu((v) => !v)}
-              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
-            >
-              <CopyPlus className="w-3.5 h-3.5" />
-            </button>
-            {showDupMenu && (
-              <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1 z-50">
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Duplicar como
-                </div>
-                {(['desktop', 'tablet', 'mobile'] as const).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      onDuplicateFrame(frame, preset);
-                      setShowDupMenu(false);
-                    }}
-                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-blue-600 hover:text-white"
-                  >
-                    <span className="capitalize">{preset}</span>
-                    <span className="text-[10px] opacity-75">
-                      {VIEWPORT_PRESETS[preset].width}×{VIEWPORT_PRESETS[preset].height}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="flex items-center gap-2 min-w-0">
+            <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span className="font-medium truncate max-w-[140px]">{frame.title}</span>
+            <span className="text-[11px] text-zinc-500 shrink-0">
+              {frame.width}×{frame.height}
+            </span>
           </div>
 
-          <button
-            type="button"
-            title="Eliminar frame"
-            onClick={() => onDeleteFrame(frame.id)}
-            className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
+          {/* URL bar + Browser Navigation (Back, Forward, Refresh) */}
+          <div
+            className="flex items-center gap-1 flex-1 max-w-[340px]"
+            onPointerDown={(e) => e.stopPropagation()}
           >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              title="Atrás"
+              onClick={handleGoBack}
+              className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
+                canGoBack ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
+              }`}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Adelante"
+              onClick={handleGoForward}
+              className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
+                canGoForward ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
+              }`}
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Recargar página (Refresh)"
+              onClick={handleRefresh}
+              className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+            <form onSubmit={handleUrlSubmit} className="flex-1 min-w-0">
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://..."
+                className="w-full bg-black/35 border border-white/10 rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+              />
+            </form>
+          </div>
+
+          {/* Quick actions */}
+          <div
+            className="flex items-center gap-1 shrink-0"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              title="Desktop (1280×800)"
+              onClick={() => applyPreset('desktop')}
+              className={`p-1 rounded hover:bg-white/10 ${
+                frame.preset === 'desktop' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Tablet (768×1024)"
+              onClick={() => applyPreset('tablet')}
+              className={`p-1 rounded hover:bg-white/10 ${
+                frame.preset === 'tablet' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
+              }`}
+            >
+              <Tablet className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Mobile (390×844)"
+              onClick={() => applyPreset('mobile')}
+              className={`p-1 rounded hover:bg-white/10 ${
+                frame.preset === 'mobile' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-px h-3.5 bg-white/10 mx-0.5" />
+
+            <button
+              type="button"
+              title={
+                frame.hasMobile
+                  ? 'Ocultar vista Mobile'
+                  : 'Incluir vista Mobile'
+              }
+              onClick={() =>
+                onUpdateFrame({
+                  ...frame,
+                  hasMobile: !frame.hasMobile,
+                  mobileWidth: frame.mobileWidth || 390,
+                  mobileHeight: frame.mobileHeight || 844,
+                })
+              }
+              className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 border ${
+                frame.hasMobile
+                  ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                  : 'border-zinc-600 bg-zinc-800 text-zinc-400'
+              }`}
+            >
+              <Smartphone className="w-3 h-3" />
+              +Mobile
+            </button>
+
+            <button
+              type="button"
+              title={
+                frame.useProxy
+                  ? 'Modo Proxy activo (evita bloqueos X-Frame-Options). Clic para Directo.'
+                  : 'Modo Directo activo. Clic para usar Proxy.'
+              }
+              onClick={() => onUpdateFrame({ ...frame, useProxy: !frame.useProxy })}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 border ${
+                frame.useProxy
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-zinc-600 bg-zinc-800 text-zinc-400'
+              }`}
+            >
+              <Shield className="w-3 h-3" />
+              {frame.useProxy ? 'Proxy' : 'Directo'}
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                title="Duplicar frame en otra resolución"
+                onClick={() => setShowDupMenu((v) => !v)}
+                className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+              >
+                <CopyPlus className="w-3.5 h-3.5" />
+              </button>
+              {showDupMenu && (
+                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1 z-50">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Duplicar como
+                  </div>
+                  {(['desktop', 'tablet', 'mobile'] as const).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        onDuplicateFrame(frame, preset);
+                        setShowDupMenu(false);
+                      }}
+                      className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-blue-600 hover:text-white"
+                    >
+                      <span className="capitalize">{preset}</span>
+                      <span className="text-[10px] opacity-75">
+                        {VIEWPORT_PRESETS[preset].width}×{VIEWPORT_PRESETS[preset].height}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              title="Eliminar frame"
+              onClick={() => onDeleteFrame(frame.id)}
+              className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
+
+        {/* Independent Mobile Top Bar (when connected) */}
+        {frame.hasMobile && (
+          <div
+            onPointerDown={handleHeaderPointerDown}
+            style={{ width: mobileW }}
+            className={`flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-xs transition-colors shrink-0 ${
+              tool === 'hand' ? 'cursor-grab' : 'cursor-move'
+            } ${
+              isSelected
+                ? 'bg-[#2c2c2c] border-blue-500/80 text-white shadow-lg'
+                : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
+            }`}
+          >
+            <div className="flex items-center gap-1 shrink-0">
+              <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-[11px] text-zinc-400">
+                {mobileW}×{mobileH}
+              </span>
+            </div>
+
+            <div
+              className="flex items-center gap-1 flex-1 min-w-0"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                title="Atrás (Mobile)"
+                onClick={() => {
+                  try {
+                    mobileIframeRef.current?.contentWindow?.history.back();
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                title="Adelante (Mobile)"
+                onClick={() => {
+                  try {
+                    mobileIframeRef.current?.contentWindow?.history.forward();
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              >
+                <ArrowRight className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                title="Recargar Mobile"
+                onClick={() => setMobileReloadKey((k) => k + 1)}
+                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              >
+                <RotateCw className="w-3 h-3" />
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  let norm = mobileUrlInput.trim();
+                  if (!norm) return;
+                  if (!/^https?:\/\//i.test(norm)) norm = `https://${norm}`;
+                  setMobileUrlInput(norm);
+                  onUpdateFrame({ ...frame, mobileUrl: norm });
+                  setMobileReloadKey((k) => k + 1);
+                }}
+                className="flex-1 min-w-0"
+              >
+                <input
+                  type="text"
+                  value={mobileUrlInput}
+                  onChange={(e) => setMobileUrlInput(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full bg-black/35 border border-white/10 rounded px-1.5 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                />
+              </form>
+            </div>
+
+            <button
+              type="button"
+              title="Ocultar vista Mobile"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onUpdateFrame({ ...frame, hasMobile: false })}
+              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Unified Frame Viewport Container (encloses Desktop + optional Mobile) */}
       <div
         ref={frameContainerRef}
+        onPointerDown={() => onSelectFrame(frame.id)}
         onWheel={(e) => {
           if (!e.ctrlKey && !e.metaKey && tool !== 'hand') {
             e.stopPropagation();
@@ -1037,8 +1173,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
             >
               <iframe
                 ref={mobileIframeRef}
-                key={`${frame.id}-mobile-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
-                src={iframeSrc}
+                key={`${frame.id}-mobile-${mobileEffectiveUrl}-${frame.useProxy}-${reloadKey}-${mobileReloadKey}-${reloadToken}`}
+                src={mobileIframeSrc}
                 title={`${frame.title} (Mobile)`}
                 onLoad={() => handleIframeLoad(mobileIframeRef.current, false)}
                 className="w-full h-full border-0 bg-white"

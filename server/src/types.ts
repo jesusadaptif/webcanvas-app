@@ -13,6 +13,7 @@ export interface WebFrame {
   hasMobile?: boolean;
   mobileWidth?: number;
   mobileHeight?: number;
+  mobileUrl?: string;
 }
 
 export interface CommentReply {

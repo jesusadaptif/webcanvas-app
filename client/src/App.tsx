@@ -154,6 +154,7 @@ export default function App() {
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0, origX: 0, origY: 0 });
   const undoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
+  const redoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
   const lastDragSnapshotRef = useRef<number>(0);
 
   const fetchProjects = useCallback(() => {
@@ -226,6 +227,7 @@ export default function App() {
 
   const pushUndoSnapshot = useCallback((proj: ProjectData | null) => {
     if (!proj) return;
+    redoStackRef.current = [];
     undoStackRef.current = [
       ...undoStackRef.current.slice(-29),
       {
@@ -235,34 +237,61 @@ export default function App() {
     ];
   }, []);
 
+  const applySnapshot = useCallback(
+    (snapshot: { frames: WebFrame[]; comments: CommentThread[] }) => {
+      if (!project) return;
+      const restored: ProjectData = {
+        ...project,
+        frames: snapshot.frames,
+        comments: snapshot.comments,
+      };
+      setProject(restored);
+      setSelectedFrameId(null);
+      setActiveCommentId(null);
+
+      fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          frames: snapshot.frames,
+          comments: snapshot.comments,
+        }),
+      }).catch(() => {});
+
+      project.frames.forEach((f) => sendWs({ type: 'frame:delete', frameId: f.id }));
+      snapshot.frames.forEach((f) => sendWs({ type: 'frame:add', frame: f }));
+      snapshot.comments.forEach((c) => sendWs({ type: 'comment:add', comment: c }));
+    },
+    [project, sendWs],
+  );
+
   const handleUndo = useCallback(() => {
     if (!project || undoStackRef.current.length === 0) return;
     const prevSnapshot = undoStackRef.current[undoStackRef.current.length - 1];
     undoStackRef.current = undoStackRef.current.slice(0, -1);
+    redoStackRef.current = [
+      ...redoStackRef.current.slice(-29),
+      {
+        frames: project.frames.map((f) => ({ ...f })),
+        comments: project.comments.map((c) => ({ ...c, replies: [...c.replies] })),
+      },
+    ];
+    applySnapshot(prevSnapshot);
+  }, [project, applySnapshot]);
 
-    const restored: ProjectData = {
-      ...project,
-      frames: prevSnapshot.frames,
-      comments: prevSnapshot.comments,
-    };
-    setProject(restored);
-    setSelectedFrameId(null);
-    setActiveCommentId(null);
-
-    fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        frames: prevSnapshot.frames,
-        comments: prevSnapshot.comments,
-      }),
-    }).catch(() => {});
-
-    // Sync via WebSocket
-    project.frames.forEach((f) => sendWs({ type: 'frame:delete', frameId: f.id }));
-    prevSnapshot.frames.forEach((f) => sendWs({ type: 'frame:add', frame: f }));
-    prevSnapshot.comments.forEach((c) => sendWs({ type: 'comment:add', comment: c }));
-  }, [project, sendWs]);
+  const handleRedo = useCallback(() => {
+    if (!project || redoStackRef.current.length === 0) return;
+    const nextSnapshot = redoStackRef.current[redoStackRef.current.length - 1];
+    redoStackRef.current = redoStackRef.current.slice(0, -1);
+    undoStackRef.current = [
+      ...undoStackRef.current.slice(-29),
+      {
+        frames: project.frames.map((f) => ({ ...f })),
+        comments: project.comments.map((c) => ({ ...c, replies: [...c.replies] })),
+      },
+    ];
+    applySnapshot(nextSnapshot);
+  }, [project, applySnapshot]);
 
   const effectiveTool: CanvasTool = spacePressed ? 'hand' : tool;
 
@@ -444,9 +473,18 @@ export default function App() {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        handleUndo();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
         return;
       }
       if (e.code === 'Space') {
@@ -495,7 +533,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [selectedFrameId, activeCommentId, sendWs, project, pushUndoSnapshot, handleUndo]);
+  }, [selectedFrameId, activeCommentId, sendWs, project, pushUndoSnapshot, handleUndo, handleRedo]);
 
   const zoomAtPoint = useCallback(
     (clientX: number, clientY: number, deltaY: number) => {
@@ -1110,8 +1148,9 @@ export default function App() {
 
   return (
     <div className="flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden">
-      {/* Top Figma-style Header (responsive wrap aligned left, no squishing) */}
-      <header className="min-h-12 bg-[#252525] border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-start gap-2.5 shrink-0 z-30">
+      {/* Top Figma-style Header (responsive wrap, full width without blank right gap) */}
+      <header className="min-h-12 bg-[#252525] border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0 z-30">
+        <div className="flex flex-wrap items-center gap-2.5">
         {/* Brand */}
         <div className="flex items-center gap-2 font-semibold text-sm text-white shrink-0 whitespace-nowrap">
           <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shrink-0">
@@ -1215,6 +1254,9 @@ export default function App() {
           )}
         </button>
 
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
         {/* Collaborator profile button */}
         <button
           type="button"
@@ -1360,6 +1402,7 @@ export default function App() {
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
         </div>
+        </div>
       </header>
 
       {/* Main Workspace: Left Frames Sidebar + Infinite Canvas + Right Comment Sidebar */}
@@ -1439,6 +1482,8 @@ export default function App() {
                 onToggleResolveComment={handleToggleResolve}
                 onUpdateComment={handleUpdateComment}
                 onReassignComment={handleReassignComment}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
               />
             ))}
 
