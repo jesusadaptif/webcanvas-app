@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogIn, LogOut, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, LogIn, LogOut, Trash2, UserPlus, X } from 'lucide-react';
 import type { UserProfile } from '../types';
 
 const PROFILE_COLORS = [
@@ -18,6 +18,7 @@ interface AuthModalProps {
   initialColor: string;
   onAuthSuccess: (user: UserProfile, token?: string) => void;
   onLogout: () => void;
+  onDeleteAccount: () => Promise<void>;
   onContinueAsGuest: (name: string, color: string) => void;
   onClose: () => void;
 }
@@ -28,10 +29,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialColor,
   onAuthSuccess,
   onLogout,
+  onDeleteAccount,
   onContinueAsGuest,
   onClose,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [email, setEmail] = useState(currentUser?.email || '');
   const [password, setPassword] = useState('');
   const [name, setName] = useState(
@@ -126,58 +129,114 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {currentUser ? (
-          <form onSubmit={handleProfileSave} className="space-y-4">
-            <div className="text-xs text-zinc-400">
-              Conectado como <span className="text-zinc-200 font-medium">{currentUser.email}</span>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                Nombre visible
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-2">
-                Color distintivo
-              </label>
-              <div className="flex items-center gap-2">
-                {PROFILE_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setColor(c)}
-                    className={`w-7 h-7 rounded-full transition-transform cursor-pointer ${
-                      color === c ? 'scale-110 ring-2 ring-white' : 'opacity-75 hover:opacity-100'
-                    }`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
+          confirmDelete ? (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30">
+                <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h4 className="text-xs font-semibold text-red-300">
+                    ¿Eliminar tu cuenta permanentemente?
+                  </h4>
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">
+                    Esta acción no se puede deshacer. Se borrará tu cuenta (
+                    <span className="font-medium text-white">{currentUser.email}</span>) y
+                    perderás el acceso guardado a tus proyectos privados desde otros dispositivos.
+                  </p>
+                </div>
+              </div>
+              {error && <p className="text-xs text-red-400">{error}</p>}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-3 py-2 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/10 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    setLoading(true);
+                    setError('');
+                    try {
+                      await onDeleteAccount();
+                    } catch {
+                      setError('No se pudo eliminar la cuenta.');
+                      setLoading(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white cursor-pointer disabled:opacity-50"
+                >
+                  {loading ? 'Eliminando...' : 'Sí, eliminar cuenta'}
+                </button>
               </div>
             </div>
-            {error && <p className="text-xs text-red-400">{error}</p>}
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-red-400 hover:bg-red-500/15 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Cerrar sesión</span>
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer disabled:opacity-50"
-              >
-                {loading ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-          </form>
+          ) : (
+            <form onSubmit={handleProfileSave} className="space-y-4">
+              <div className="text-xs text-zinc-400">
+                Conectado como <span className="text-zinc-200 font-medium">{currentUser.email}</span>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Nombre visible
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-2">
+                  Color distintivo
+                </label>
+                <div className="flex items-center gap-2">
+                  {PROFILE_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      className={`w-7 h-7 rounded-full transition-transform cursor-pointer ${
+                        color === c ? 'scale-110 ring-2 ring-white' : 'opacity-75 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              </div>
+              {error && <p className="text-xs text-red-400">{error}</p>}
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Cerrar sesión</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer disabled:opacity-50"
+                >
+                  {loading ? 'Guardando...' : 'Guardar'}
+                </button>
+              </div>
+              <div className="pt-3 border-t border-white/10 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex items-center gap-1.5 text-[11px] text-red-400 hover:text-red-300 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Eliminar cuenta</span>
+                </button>
+              </div>
+            </form>
+          )
         ) : (
           <>
             <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-black/30 border border-white/10 mb-4">

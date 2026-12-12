@@ -290,6 +290,30 @@ export async function saveUserToStore(user: UserAccount): Promise<void> {
   }
 }
 
+export async function deleteUserFromStore(user: UserAccount): Promise<void> {
+  const norm = user.email.trim().toLowerCase();
+  delete memoryUsersByEmail[norm];
+  delete memoryUsersById[user.id];
+
+  const redis = getRedisConfig();
+  if (redis) {
+    try {
+      await Promise.all([
+        fetch(`${redis.url}/del/${encodeURIComponent(`webcanvas:user:${norm}`)}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${redis.token}` },
+        }),
+        fetch(`${redis.url}/del/${encodeURIComponent(`webcanvas:userid:${user.id}`)}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${redis.token}` },
+        }),
+      ]);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export async function saveProjectToStore(project: ProjectData): Promise<void> {
   memoryStore[project.id] = project;
   const redis = getRedisConfig();

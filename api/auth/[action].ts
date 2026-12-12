@@ -11,6 +11,7 @@ import {
   type UserAccount,
 } from '../_auth.js';
 import {
+  deleteUserFromStore,
   getUserByEmailFromStore,
   getUserByIdFromStore,
   saveUserToStore,
@@ -127,6 +128,21 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
     await saveUserToStore(user);
     sendJson(res, 200, { user: toPublicUser(user) });
+    return;
+  }
+
+  if (action === 'account' && req.method === 'DELETE') {
+    const token = extractSessionToken(req);
+    const userId = token ? verifySessionToken(token) : null;
+    const user = userId ? await getUserByIdFromStore(userId) : null;
+    if (!user) {
+      sendJson(res, 401, { error: 'No autenticado.' });
+      return;
+    }
+
+    await deleteUserFromStore(user);
+    clearSessionCookie(res);
+    sendJson(res, 200, { ok: true });
     return;
   }
 

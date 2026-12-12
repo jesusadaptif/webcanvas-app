@@ -196,6 +196,18 @@ app.put('/api/auth/profile', (req, res) => {
   res.json({ user: toPublicUser(user) });
 });
 
+app.delete('/api/auth/account', (req, res) => {
+  const user = getRequestUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'No autenticado.' });
+    return;
+  }
+  delete usersByEmail[user.email];
+  saveUsers(usersByEmail);
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
 app.get('/api/projects', (req, res) => {
   const user = getRequestUser(req);
   const list = Object.values(projects)

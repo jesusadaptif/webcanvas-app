@@ -1707,6 +1707,18 @@ export default function App() {
             setShowIdentityModal(false);
             fetchProjects();
           }}
+          onDeleteAccount={async () => {
+            const res = await fetch('/api/auth/account', {
+              method: 'DELETE',
+              headers: authHeaders(),
+              credentials: 'include',
+            });
+            if (!res.ok) throw new Error('Delete failed');
+            localStorage.removeItem('webcanvas_token');
+            setAuthUser(null);
+            setShowIdentityModal(false);
+            fetchProjects();
+          }}
           onContinueAsGuest={(newName, newColor) => {
             setUserName(newName);
             setUserColor(newColor);
