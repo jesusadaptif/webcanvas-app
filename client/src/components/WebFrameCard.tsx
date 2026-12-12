@@ -41,11 +41,18 @@ interface WebFrameCardProps {
   mentionSuggestions?: string[];
   draftPin: { frameId: string; x: number; y: number; width?: number; height?: number } | null;
   reloadToken?: number;
+  scrollRequest?: {
+    frameId: string;
+    viewport: 'main' | 'mobile';
+    scrollX: number;
+    scrollY: number;
+    nonce: number;
+  } | null;
   onSelectFrame: (frameId: string) => void;
   onContextMenuFrame: (
     pos: { clientX: number; clientY: number },
     frameId: string,
-    localPos?: { x: number; y: number },
+    localPos?: { x: number; y: number; viewport?: 'main' | 'mobile'; scrollX?: number; scrollY?: number },
   ) => void;
   onZoomAtPoint?: (clientX: number, clientY: number, deltaY: number) => void;
   onUpdateFrame: (frame: WebFrame) => void;
@@ -58,6 +65,9 @@ interface WebFrameCardProps {
     y: number,
     width?: number,
     height?: number,
+    viewport?: 'main' | 'mobile',
+    scrollX?: number,
+    scrollY?: number,
   ) => void;
   onSubmitDraftComment: (text: string) => void;
   onCancelDraft: () => void;
@@ -77,6 +87,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   mentionSuggestions = [],
   draftPin,
   reloadToken = 0,
+  scrollRequest,
   onSelectFrame,
   onContextMenuFrame,
   onZoomAtPoint,
@@ -111,6 +122,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     width: number;
     height: number;
   } | null>(null);
+  const [mainScroll, setMainScroll] = useState({ x: 0, y: 0 });
+  const [mobileScroll, setMobileScroll] = useState({ x: 0, y: 0 });
 
   const mainIframeRef = React.useRef<HTMLIFrameElement>(null);
   const mobileIframeRef = React.useRef<HTMLIFrameElement>(null);
@@ -197,6 +210,30 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     setReloadKey((k) => k + 1);
   };
 
+  React.useEffect(() => {
+    if (!scrollRequest || scrollRequest.frameId !== frame.id) return;
+    const targetIframe =
+      scrollRequest.viewport === 'mobile' ? mobileIframeRef.current : mainIframeRef.current;
+    if (!targetIframe?.contentWindow) return;
+    try {
+      targetIframe.contentWindow.scrollTo({
+        left: scrollRequest.scrollX,
+        top: scrollRequest.scrollY,
+        behavior: 'smooth',
+      });
+    } catch {
+      // ignore cross-origin
+    }
+  }, [scrollRequest, frame.id]);
+
+  const detectViewport = (localX: number): 'main' | 'mobile' => {
+    if (frame.hasMobile && localX >= frame.width + 12) return 'mobile';
+    return 'main';
+  };
+
+  const getScrollForViewport = (vp: 'main' | 'mobile') =>
+    vp === 'mobile' ? mobileScroll : mainScroll;
+
   const iframeSrc = frame.useProxy
     ? `/api/proxy?url=${encodeURIComponent(frame.url)}`
     : frame.url;
@@ -236,17 +273,45 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
         onSelectFrame(frame.id);
       });
 
+      const readScroll = () => {
+        const root = doc.scrollingElement || doc.documentElement || doc.body;
+        const sx = Math.round(root?.scrollLeft ?? win.scrollX ?? 0);
+        const sy = Math.round(root?.scrollTop ?? win.scrollY ?? 0);
+        if (isMain) {
+          setMainScroll({ x: sx, y: sy });
+        } else {
+          setMobileScroll({ x: sx, y: sy });
+        }
+      };
+      readScroll();
+      win.addEventListener('scroll', readScroll, { passive: true });
+
       doc.addEventListener('contextmenu', (ev: MouseEvent) => {
         ev.preventDefault();
         const rect = iframe.getBoundingClientRect();
         const absX = rect.left + ev.clientX * zoom;
         const absY = rect.top + ev.clientY * zoom;
-        let localPos: { x: number; y: number } | undefined;
+        let localPos:
+          | {
+              x: number;
+              y: number;
+              viewport?: 'main' | 'mobile';
+              scrollX?: number;
+              scrollY?: number;
+            }
+          | undefined;
         if (frameContainerRef.current) {
           const cRect = frameContainerRef.current.getBoundingClientRect();
+          const lx = Math.round((absX - cRect.left) / zoom);
+          const ly = Math.round((absY - cRect.top) / zoom);
+          const vp = isMain ? 'main' : 'mobile';
+          const root = doc.scrollingElement || doc.documentElement || doc.body;
           localPos = {
-            x: Math.round((absX - cRect.left) / zoom),
-            y: Math.round((absY - cRect.top) / zoom),
+            x: lx,
+            y: ly,
+            viewport: vp,
+            scrollX: Math.round(root?.scrollLeft ?? win.scrollX ?? 0),
+            scrollY: Math.round(root?.scrollTop ?? win.scrollY ?? 0),
           };
         }
         onSelectFrame(frame.id);
@@ -395,8 +460,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
     const startX = e.clientX;
     const startY = e.clientY;
-    const origX = comment.x;
-    const origY = comment.y;
+    const vp = comment.viewport || detectViewport(comment.x);
+    const curSc = getScrollForViewport(vp);
+    const origX = comment.x - (curSc.x - (comment.scrollX || 0));
+    const origY = comment.y - (curSc.y - (comment.scrollY || 0));
     let moved = false;
     let latestX = origX;
     let latestY = origY;
@@ -410,10 +477,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       if (moved && !comment.resolved) {
         latestX = origX + dx;
         latestY = origY + dy;
+        const nextVp = detectViewport(latestX);
+        const nextSc = getScrollForViewport(nextVp);
         onUpdateComment({
           ...comment,
           x: latestX,
           y: latestY,
+          viewport: nextVp,
+          scrollX: nextSc.x,
+          scrollY: nextSc.y,
         });
       }
     };
@@ -428,8 +500,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       if (!moved) {
         onSelectComment(isActive ? null : comment.id);
       } else if (onReassignComment && !comment.resolved) {
+        const nextVp = detectViewport(latestX);
+        const nextSc = getScrollForViewport(nextVp);
         onReassignComment(
-          { ...comment, x: latestX, y: latestY },
+          {
+            ...comment,
+            x: latestX,
+            y: latestY,
+            viewport: nextVp,
+            scrollX: nextSc.x,
+            scrollY: nextSc.y,
+          },
           frame.x + latestX,
           frame.y + latestY,
         );
@@ -533,6 +614,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       setDragBox(null);
+      const vp = detectViewport(startX);
+      const sc = getScrollForViewport(vp);
       if (latestBox.width >= 8 && latestBox.height >= 8) {
         onCreateDraftPin(
           frame.id,
@@ -540,9 +623,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           latestBox.y,
           latestBox.width,
           latestBox.height,
+          vp,
+          sc.x,
+          sc.y,
         );
       } else {
-        onCreateDraftPin(frame.id, startX, startY);
+        onCreateDraftPin(frame.id, startX, startY, undefined, undefined, vp, sc.x, sc.y);
       }
     };
 
@@ -969,9 +1055,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           />
         )}
 
-        {/* Comment Pins & Region Boxes */}
+        {/* Comment Pins & Region Boxes (anchored to page scroll) */}
         {comments.map((comment) => {
           const isActive = activeCommentId === comment.id;
+          const vp = comment.viewport || detectViewport(comment.x);
+          const curSc = getScrollForViewport(vp);
+          const visualX = comment.x - (curSc.x - (comment.scrollX || 0));
+          const visualY = comment.y - (curSc.y - (comment.scrollY || 0));
+          const vpH = vp === 'mobile' ? mobileH : frame.height;
+          const boxH = comment.height || 0;
+          const outOfView = visualY + boxH < -10 || visualY > vpH + 10;
+
           const hasRegion =
             typeof comment.width === 'number' &&
             typeof comment.height === 'number' &&
@@ -984,15 +1078,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
                   className={`absolute z-10 rounded-md border-2 transition-opacity ${
-                    comment.resolved
-                      ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
-                      : isActive
-                        ? 'opacity-100 cursor-move'
-                        : 'opacity-75 hover:opacity-100 cursor-pointer'
+                    outOfView
+                      ? 'opacity-0 pointer-events-none'
+                      : comment.resolved
+                        ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
+                        : isActive
+                          ? 'opacity-100 cursor-move'
+                          : 'opacity-75 hover:opacity-100 cursor-pointer'
                   }`}
                   style={{
-                    left: comment.x,
-                    top: comment.y,
+                    left: visualX,
+                    top: visualY,
                     width: comment.width,
                     height: comment.height,
                     borderColor: comment.resolved ? undefined : comment.color,
@@ -1038,8 +1134,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 </div>
               )}
               <div
-                className="absolute z-20"
-                style={{ left: comment.x, top: comment.y }}
+                className={`absolute z-20 ${outOfView ? 'opacity-0 pointer-events-none' : ''}`}
+                style={{ left: visualX, top: visualY }}
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >

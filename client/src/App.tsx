@@ -112,6 +112,9 @@ export default function App() {
     y: number;
     width?: number;
     height?: number;
+    viewport?: 'main' | 'mobile';
+    scrollX?: number;
+    scrollY?: number;
   } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -123,7 +126,20 @@ export default function App() {
     frameId: string;
     x: number;
     y: number;
-    localPos?: { x: number; y: number };
+    localPos?: {
+      x: number;
+      y: number;
+      viewport?: 'main' | 'mobile';
+      scrollX?: number;
+      scrollY?: number;
+    };
+  } | null>(null);
+  const [scrollRequest, setScrollRequest] = useState<{
+    frameId: string;
+    viewport: 'main' | 'mobile';
+    scrollX: number;
+    scrollY: number;
+    nonce: number;
   } | null>(null);
   const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
   const [canvasDragBox, setCanvasDragBox] = useState<{
@@ -791,6 +807,9 @@ export default function App() {
       y: draftPin.y,
       width: draftPin.width,
       height: draftPin.height,
+      viewport: draftPin.viewport,
+      scrollX: draftPin.scrollX,
+      scrollY: draftPin.scrollY,
       author: userName,
       color: userColor,
       text,
@@ -948,6 +967,15 @@ export default function App() {
     });
     setSelectedFrameId(frame.id);
     setActiveCommentId(comment.id);
+    if (typeof comment.scrollY === 'number' || typeof comment.scrollX === 'number') {
+      setScrollRequest({
+        frameId: frame.id,
+        viewport: comment.viewport || 'main',
+        scrollX: comment.scrollX || 0,
+        scrollY: comment.scrollY || 0,
+        nonce: Date.now(),
+      });
+    }
   };
 
   const handleCopyShareLink = async () => {
@@ -1082,7 +1110,13 @@ export default function App() {
   const handleOpenContextMenu = (
     pos: { clientX: number; clientY: number },
     frameId: string,
-    localPos?: { x: number; y: number },
+    localPos?: {
+      x: number;
+      y: number;
+      viewport?: 'main' | 'mobile';
+      scrollX?: number;
+      scrollY?: number;
+    },
   ) => {
     setSelectedFrameId(frameId);
     setContextMenu({ frameId, x: pos.clientX, y: pos.clientY, localPos });
@@ -1519,6 +1553,7 @@ export default function App() {
                 mentionSuggestions={mentionSuggestions}
                 draftPin={draftPin}
                 reloadToken={reloadTokens[frame.id] || 0}
+                scrollRequest={scrollRequest}
                 onSelectFrame={setSelectedFrameId}
                 onContextMenuFrame={handleOpenContextMenu}
                 onZoomAtPoint={zoomAtPoint}
@@ -1526,9 +1561,9 @@ export default function App() {
                 onDuplicateFrame={handleDuplicateFrame}
                 onDeleteFrame={handleDeleteFrame}
                 onSelectComment={setActiveCommentId}
-                onCreateDraftPin={(frameId, x, y, width, height) => {
+                onCreateDraftPin={(frameId, x, y, width, height, viewport, scrollX, scrollY) => {
                   setActiveCommentId(null);
-                  setDraftPin({ frameId, x, y, width, height });
+                  setDraftPin({ frameId, x, y, width, height, viewport, scrollX, scrollY });
                 }}
                 onSubmitDraftComment={handleSubmitDraftComment}
                 onCancelDraft={() => setDraftPin(null)}
@@ -1694,6 +1729,9 @@ export default function App() {
                 frameId: contextMenuFrame.id,
                 x: contextMenu.localPos.x,
                 y: contextMenu.localPos.y,
+                viewport: contextMenu.localPos.viewport,
+                scrollX: contextMenu.localPos.scrollX,
+                scrollY: contextMenu.localPos.scrollY,
               });
             } else {
               setTool('comment');

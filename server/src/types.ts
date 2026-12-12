@@ -33,6 +33,9 @@ export interface CommentThread {
   /** Optional region box dimensions for Figma-style area comments */
   width?: number;
   height?: number;
+  viewport?: 'main' | 'mobile';
+  scrollX?: number;
+  scrollY?: number;
   author: string;
   color: string;
   text: string;
