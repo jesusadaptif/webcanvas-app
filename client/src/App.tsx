@@ -1114,6 +1114,33 @@ export default function App() {
     }
   };
 
+  const handleToggleEmailPref = async (
+    key: 'allComments' | 'mentionsOnly',
+    value: boolean,
+  ) => {
+    if (!authUser) return;
+    const nextPrefs = {
+      allComments: authUser.emailPrefs?.allComments ?? true,
+      mentionsOnly: authUser.emailPrefs?.mentionsOnly ?? true,
+      [key]: value,
+    };
+    setAuthUser({ ...authUser, emailPrefs: nextPrefs });
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: 'include',
+        body: JSON.stringify({ emailPrefs: nextPrefs }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user?: UserProfile };
+        if (data.user) setAuthUser(data.user);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const mentionSuggestions = useMemo(() => {
     const names = new Set<string>();
     if (userName) names.add(userName);
@@ -1327,6 +1354,50 @@ export default function App() {
                   })}
                 </div>
               )}
+
+              {/* Quick Email Notification Toggles */}
+              <div className="mt-2 pt-2 border-t border-white/10 px-1 space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Correos automáticos
+                </div>
+                {authUser ? (
+                  <>
+                    <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                      <span>Todos los comentarios</span>
+                      <input
+                        type="checkbox"
+                        checked={authUser.emailPrefs?.allComments ?? true}
+                        onChange={(e) =>
+                          handleToggleEmailPref('allComments', e.target.checked)
+                        }
+                        className="rounded border-white/20 bg-black/40 text-blue-500 cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                      <span>Solo si me mencionan (@)</span>
+                      <input
+                        type="checkbox"
+                        checked={authUser.emailPrefs?.mentionsOnly ?? true}
+                        onChange={(e) =>
+                          handleToggleEmailPref('mentionsOnly', e.target.checked)
+                        }
+                        className="rounded border-white/20 bg-black/40 text-blue-500 cursor-pointer"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNotifications(false);
+                      setShowIdentityModal(true);
+                    }}
+                    className="text-[11px] text-blue-400 hover:underline cursor-pointer"
+                  >
+                    Inicia sesión para configurar tus correos
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>

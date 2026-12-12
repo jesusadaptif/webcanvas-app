@@ -50,6 +50,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  React.useEffect(() => {
+    if (currentUser) {
+      setName(currentUser.name);
+      setColor(currentUser.color);
+      setAllCommentsEmail(currentUser.emailPrefs?.allComments ?? true);
+      setMentionsOnlyEmail(currentUser.emailPrefs?.mentionsOnly ?? true);
+    }
+  }, [currentUser]);
+
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
