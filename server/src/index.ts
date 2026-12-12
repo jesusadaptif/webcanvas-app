@@ -88,6 +88,19 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/projects', (_req, res) => {
+  const list = Object.values(projects)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      framesCount: p.frames.length,
+      openCommentsCount: p.comments.filter((c) => !c.resolved).length,
+      updatedAt: p.updatedAt,
+    }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  res.json(list);
+});
+
 app.post('/api/projects', (req, res) => {
   const shortId = Math.random().toString(36).slice(2, 8);
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : undefined;
@@ -111,6 +124,15 @@ app.put('/api/projects/:id', (req, res) => {
   project.updatedAt = new Date().toISOString();
   saveProjects(projects);
   res.json(project);
+});
+
+app.delete('/api/projects/:id', (req, res) => {
+  const id = req.params.id;
+  if (projects[id]) {
+    delete projects[id];
+    saveProjects(projects);
+  }
+  res.json({ ok: true, id });
 });
 
 /**

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   VIEWPORT_PRESETS,
+  getAuthorInitials,
   type CanvasTool,
   type CommentThread,
   type ViewportPreset,
@@ -956,7 +957,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
         )}
 
         {/* Comment Pins & Region Boxes */}
-        {comments.map((comment, idx) => {
+        {comments.map((comment) => {
           const isActive = activeCommentId === comment.id;
           const hasRegion =
             typeof comment.width === 'number' &&
@@ -1045,9 +1046,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 style={{
                   backgroundColor: comment.resolved ? undefined : comment.color,
                 }}
-                title={`${comment.author}: ${comment.text}`}
+                title={`${comment.author} · ${new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: ${comment.text}`}
               >
-                {comment.resolved ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                {comment.resolved ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <span className="text-[10px] leading-none tracking-tight">
+                    {getAuthorInitials(comment.author)}
+                  </span>
+                )}
               </button>
 
               {/* Thread Popover (always outside the region box) */}

@@ -56,6 +56,24 @@ export interface CursorPresence {
   y: number;
 }
 
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  framesCount: number;
+  openCommentsCount: number;
+  updatedAt: string;
+}
+
+export function getAuthorInitials(name: string): string {
+  const clean = name.trim();
+  if (!clean) return '?';
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
 export const VIEWPORT_PRESETS: Record<Exclude<ViewportPreset, 'custom'>, { width: number; height: number; label: string }> = {
   desktop: { width: 1280, height: 800, label: 'Desktop (1280×800)' },
   tablet: { width: 768, height: 1024, label: 'Tablet (768×1024)' },

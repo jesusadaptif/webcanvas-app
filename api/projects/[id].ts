@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  deleteProjectFromStore,
   getProjectFromStore,
   saveProjectToStore,
   type ProjectData,
@@ -45,6 +46,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(existing));
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    await deleteProjectFromStore(id);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: true, id }));
     return;
   }
 

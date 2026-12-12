@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, MessageSquare, Send, X } from 'lucide-react';
-import type { CommentThread } from '../types';
+import { getAuthorInitials, type CommentThread } from '../types';
 
 interface CanvasCommentLayerProps {
   comments: CommentThread[];
@@ -160,7 +160,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
         />
       )}
 
-      {comments.map((comment, idx) => {
+      {comments.map((comment) => {
         const isActive = activeCommentId === comment.id;
         const hasRegion =
           typeof comment.width === 'number' &&
@@ -234,8 +234,15 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                     : 'border-white text-white'
                 }`}
                 style={{ backgroundColor: comment.resolved ? undefined : comment.color }}
+                title={`${comment.author} · ${new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: ${comment.text}`}
               >
-                {comment.resolved ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                {comment.resolved ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <span className="text-[10px] leading-none tracking-tight">
+                    {getAuthorInitials(comment.author)}
+                  </span>
+                )}
               </button>
 
               {isActive && (

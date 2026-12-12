@@ -16,6 +16,8 @@ import {
   Maximize2,
   UnfoldHorizontal,
   FoldHorizontal,
+  PanelLeftOpen,
+  PanelRightOpen,
 } from 'lucide-react';
 import { AddFrameModal } from './components/AddFrameModal';
 import { CanvasCommentLayer } from './components/CanvasCommentLayer';
@@ -23,12 +25,14 @@ import { CommentSidebar } from './components/CommentSidebar';
 import { FrameSidebar } from './components/FrameSidebar';
 import { PageContextMenu } from './components/PageContextMenu';
 import { WebFrameCard } from './components/WebFrameCard';
+import { WelcomeIdentityModal } from './components/WelcomeIdentityModal';
 import {
   VIEWPORT_PRESETS,
   type CanvasTool,
   type CommentThread,
   type CursorPresence,
   type ProjectData,
+  type ProjectSummary,
   type ViewportPreset,
   type WebFrame,
 } from './types';
@@ -41,7 +45,12 @@ function getProjectIdFromUrl(): string {
   return 'demo';
 }
 
-function getOrCreateIdentity(): { clientId: string; name: string; color: string } {
+function getOrCreateIdentity(): {
+  clientId: string;
+  name: string;
+  color: string;
+  configured?: boolean;
+} {
   const saved = localStorage.getItem('webcanvas_identity');
   if (saved) {
     try {
@@ -56,6 +65,7 @@ function getOrCreateIdentity(): { clientId: string; name: string; color: string 
     clientId: id,
     name: `Invitado ${id.slice(-3).toUpperCase()}`,
     color,
+    configured: false,
   };
   localStorage.setItem('webcanvas_identity', JSON.stringify(identity));
   return identity;
@@ -72,6 +82,11 @@ export default function App() {
 
   const identity = useMemo(() => getOrCreateIdentity(), []);
   const [userName, setUserName] = useState(identity.name);
+  const [userColor, setUserColor] = useState(identity.color);
+  const [showIdentityModal, setShowIdentityModal] = useState(!identity.configured);
+  const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
 
   const [project, setProject] = useState<ProjectData | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
@@ -116,12 +131,59 @@ export default function App() {
   const undoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
   const lastDragSnapshotRef = useRef<number>(0);
 
+  const fetchProjects = useCallback(() => {
+    fetch('/api/projects')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: ProjectSummary[]) => {
+        if (Array.isArray(list)) setProjectsList(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetchProjects();
+  }, [fetchProjects, projectId]);
+
   const sendWs = useCallback((payload: unknown) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
     }
   }, []);
+
+  const handleRenameProject = useCallback(
+    (targetId: string, newName: string) => {
+      setProjectsList((prev) =>
+        prev.map((p) => (p.id === targetId ? { ...p, name: newName } : p)),
+      );
+      if (targetId === projectId) {
+        setProject((prev) => (prev ? { ...prev, name: newName } : prev));
+        sendWs({ type: 'project:rename', name: newName });
+      }
+      fetch(`/api/projects/${encodeURIComponent(targetId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName }),
+      }).catch(() => {});
+    },
+    [projectId, sendWs],
+  );
+
+  const handleDeleteProject = async (targetId: string) => {
+    try {
+      await fetch(`/api/projects/${encodeURIComponent(targetId)}`, {
+        method: 'DELETE',
+      });
+      setProjectsList((prev) => prev.filter((p) => p.id !== targetId));
+      if (targetId === projectId) {
+        const remaining = projectsList.filter((p) => p.id !== targetId);
+        const fallbackId = remaining[0]?.id || 'demo';
+        switchProject(fallbackId);
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const persistViaHttp = useCallback((nextProject: ProjectData) => {
     const ws = wsRef.current;
@@ -231,6 +293,27 @@ export default function App() {
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
+    const pollTimer = window.setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) return;
+      fetch(`/api/projects/${encodeURIComponent(projectId)}`)
+        .then(async (r) => {
+          if (!r.ok) return null;
+          const ct = r.headers.get('content-type') || '';
+          if (!ct.includes('application/json')) return null;
+          return (await r.json()) as ProjectData;
+        })
+        .then((remote) => {
+          if (!cancelled && remote) {
+            setProject((prev) => {
+              if (!prev) return remote;
+              if (prev.updatedAt === remote.updatedAt) return prev;
+              return remote;
+            });
+          }
+        })
+        .catch(() => {});
+    }, 4000);
+
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
@@ -324,6 +407,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      window.clearInterval(pollTimer);
       ws.close();
     };
   }, [projectId, identity.clientId]);
@@ -493,7 +577,7 @@ export default function App() {
       sendWs({
         type: 'cursor:move',
         name: userName,
-        color: identity.color,
+        color: userColor,
         x: Math.round(worldX),
         y: Math.round(worldY),
       });
@@ -659,7 +743,7 @@ export default function App() {
       width: draftPin.width,
       height: draftPin.height,
       author: userName,
-      color: identity.color,
+      color: userColor,
       text,
       resolved: false,
       createdAt: new Date().toISOString(),
@@ -685,7 +769,7 @@ export default function App() {
         {
           id: `r-${Math.random().toString(36).slice(2, 8)}`,
           author: userName,
-          color: identity.color,
+          color: userColor,
           text,
           createdAt: new Date().toISOString(),
         },
@@ -963,7 +1047,16 @@ export default function App() {
             onChange={(e) => {
               const name = e.target.value;
               setProject((p) => (p ? { ...p, name } : p));
+              setProjectsList((prev) =>
+                prev.map((p) => (p.id === projectId ? { ...p, name } : p)),
+              );
               sendWs({ type: 'project:rename', name });
+            }}
+            onBlur={(e) => {
+              const trimmed = e.target.value.trim();
+              if (trimmed) {
+                handleRenameProject(projectId, trimmed);
+              }
             }}
             className="w-28 sm:w-36 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-medium text-white focus:outline-none shrink-0"
           />
@@ -1039,28 +1132,19 @@ export default function App() {
           )}
         </button>
 
-        {/* Collaborator name */}
-        <div
-          className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-black/25 border border-white/10 text-xs shrink-0 whitespace-nowrap"
-          title="Tu nombre visible en comentarios y cursor"
+        {/* Collaborator profile button (click to edit name & color) */}
+        <button
+          type="button"
+          onClick={() => setShowIdentityModal(true)}
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-xs shrink-0 whitespace-nowrap cursor-pointer"
+          title="Cambiar tu nombre y color de colaborador"
         >
           <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{ backgroundColor: identity.color }}
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: userColor }}
           />
-          <input
-            type="text"
-            value={userName}
-            onChange={(e) => {
-              setUserName(e.target.value);
-              localStorage.setItem(
-                'webcanvas_identity',
-                JSON.stringify({ ...identity, name: e.target.value }),
-              );
-            }}
-            className="w-24 bg-transparent text-xs text-zinc-200 focus:outline-none"
-          />
-        </div>
+          <span className="text-zinc-200 max-w-[110px] truncate">{userName}</span>
+        </button>
 
         {/* Presence count */}
         <div
@@ -1122,16 +1206,26 @@ export default function App() {
 
       {/* Main Workspace: Left Frames Sidebar + Infinite Canvas + Right Comment Sidebar */}
       <div className="flex flex-1 min-h-0 relative">
-        <FrameSidebar
-          frames={project?.frames || []}
-          comments={project?.comments || []}
-          selectedFrameId={selectedFrameId}
-          onFocusFrame={focusFrame}
-          onContextMenuFrame={handleOpenContextMenu}
-          onDuplicateFrame={handleDuplicateFrame}
-          onDeleteFrame={handleDeleteFrame}
-          onOpenAddModal={() => setShowAddModal(true)}
-        />
+        {leftSidebarOpen && (
+          <FrameSidebar
+            frames={project?.frames || []}
+            comments={project?.comments || []}
+            selectedFrameId={selectedFrameId}
+            currentProjectId={projectId}
+            projectsList={projectsList}
+            onFocusFrame={focusFrame}
+            onContextMenuFrame={handleOpenContextMenu}
+            onDuplicateFrame={handleDuplicateFrame}
+            onDeleteFrame={handleDeleteFrame}
+            onOpenAddModal={() => setShowAddModal(true)}
+            onSwitchProject={switchProject}
+            onCreateNewProject={handleCreateNewProject}
+            onRenameProject={handleRenameProject}
+            onDeleteProject={handleDeleteProject}
+            onRefreshProjects={fetchProjects}
+            onCollapse={() => setLeftSidebarOpen(false)}
+          />
+        )}
         <div
           ref={canvasRef}
           onWheel={handleWheel}
@@ -1250,6 +1344,30 @@ export default function App() {
             </div>
           )}
 
+          {/* Floating reopen buttons when sidebars are collapsed */}
+          {!leftSidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setLeftSidebarOpen(true)}
+              title="Expandir panel de Pages y Proyectos"
+              className="hidden lg:flex absolute top-3 left-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252525]/95 border border-white/15 text-xs text-zinc-200 hover:text-white hover:bg-[#333] shadow-lg cursor-pointer"
+            >
+              <PanelLeftOpen className="w-3.5 h-3.5 text-blue-400" />
+              <span>Pages</span>
+            </button>
+          )}
+          {!rightSidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setRightSidebarOpen(true)}
+              title="Expandir panel de Comentarios"
+              className="flex absolute top-3 right-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252525]/95 border border-white/15 text-xs text-zinc-200 hover:text-white hover:bg-[#333] shadow-lg cursor-pointer"
+            >
+              <PanelRightOpen className="w-3.5 h-3.5 text-blue-400" />
+              <span>Comentarios ({project?.comments.length || 0})</span>
+            </button>
+          )}
+
           {/* Figma-style Floating Bottom Toolbar */}
           <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 p-1.5 rounded-2xl bg-[#252525]/95 border border-white/15 shadow-2xl backdrop-blur-md">
             <ToolButton
@@ -1282,14 +1400,17 @@ export default function App() {
         </div>
 
         {/* Right Sidebar: Comments */}
-        <CommentSidebar
-          comments={project?.comments || []}
-          frames={project?.frames || []}
-          activeCommentId={activeCommentId}
-          onSelectComment={focusComment}
-          onToggleResolve={handleToggleResolve}
-          onDeleteComment={handleDeleteComment}
-        />
+        {rightSidebarOpen && (
+          <CommentSidebar
+            comments={project?.comments || []}
+            frames={project?.frames || []}
+            activeCommentId={activeCommentId}
+            onSelectComment={focusComment}
+            onToggleResolve={handleToggleResolve}
+            onDeleteComment={handleDeleteComment}
+            onCollapse={() => setRightSidebarOpen(false)}
+          />
+        )}
       </div>
 
       {showAddModal && (
@@ -1349,6 +1470,29 @@ export default function App() {
             handleDeleteFrame(contextMenuFrame.id);
             setSelectedFrameId(null);
           }}
+        />
+      )}
+      {showIdentityModal && (
+        <WelcomeIdentityModal
+          initialName={userName}
+          initialColor={userColor}
+          isFirstTime={!identity.configured}
+          onSave={(newName, newColor) => {
+            setUserName(newName);
+            setUserColor(newColor);
+            identity.configured = true;
+            localStorage.setItem(
+              'webcanvas_identity',
+              JSON.stringify({
+                clientId: identity.clientId,
+                name: newName,
+                color: newColor,
+                configured: true,
+              }),
+            );
+            setShowIdentityModal(false);
+          }}
+          onClose={() => setShowIdentityModal(false)}
         />
       )}
     </div>

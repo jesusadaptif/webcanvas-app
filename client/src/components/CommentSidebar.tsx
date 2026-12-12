@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, MessageSquare, Trash2 } from 'lucide-react';
+import { CheckCircle2, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
 import type { CommentThread, WebFrame } from '../types';
 
 interface CommentSidebarProps {
@@ -9,6 +9,7 @@ interface CommentSidebarProps {
   onSelectComment: (comment: CommentThread) => void;
   onToggleResolve: (commentId: string) => void;
   onDeleteComment: (commentId: string) => void;
+  onCollapse: () => void;
 }
 
 export const CommentSidebar: React.FC<CommentSidebarProps> = ({
@@ -18,12 +19,18 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   onSelectComment,
   onToggleResolve,
   onDeleteComment,
+  onCollapse,
 }) => {
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+  const [authorFilter, setAuthorFilter] = useState<string>('all');
 
-  const filtered = comments.filter((c) =>
-    filter === 'open' ? !c.resolved : c.resolved,
-  );
+  const authors = Array.from(new Set(comments.map((c) => c.author))).sort();
+
+  const filtered = comments.filter((c) => {
+    const matchesStatus = filter === 'open' ? !c.resolved : c.resolved;
+    const matchesAuthor = authorFilter === 'all' || c.author === authorFilter;
+    return matchesStatus && matchesAuthor;
+  });
 
   const getFrameTitle = (frameId: string) =>
     frameId === 'canvas'
@@ -38,34 +45,59 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
             Comentarios
           </h2>
+          <span className="text-[11px] text-zinc-400">{comments.length}</span>
         </div>
-        <span className="text-[11px] text-zinc-400">{comments.length}</span>
+        <button
+          type="button"
+          onClick={onCollapse}
+          title="Contraer panel de comentarios"
+          className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+        >
+          <PanelRightClose className="w-3.5 h-3.5" />
+        </button>
       </div>
 
-      {/* Filter tabs */}
-      <div className="grid grid-cols-2 gap-1 p-2 border-b border-white/10 bg-[#1e1e1e]/50">
-        <button
-          type="button"
-          onClick={() => setFilter('open')}
-          className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
-            filter === 'open'
-              ? 'bg-[#333] text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          Abiertos ({comments.filter((c) => !c.resolved).length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilter('resolved')}
-          className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
-            filter === 'resolved'
-              ? 'bg-[#333] text-white'
-              : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          Resueltos ({comments.filter((c) => c.resolved).length})
-        </button>
+      {/* Filter tabs + Author filter */}
+      <div className="p-2 border-b border-white/10 bg-[#1e1e1e]/50 space-y-2">
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => setFilter('open')}
+            className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+              filter === 'open'
+                ? 'bg-[#333] text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Abiertos ({comments.filter((c) => !c.resolved).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('resolved')}
+            className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+              filter === 'resolved'
+                ? 'bg-[#333] text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Resueltos ({comments.filter((c) => c.resolved).length})
+          </button>
+        </div>
+
+        {authors.length > 0 && (
+          <select
+            value={authorFilter}
+            onChange={(e) => setAuthorFilter(e.target.value)}
+            className="w-full bg-[#1e1e1e] border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+          >
+            <option value="all">Todas las personas ({comments.length})</option>
+            {authors.map((author) => (
+              <option key={author} value={author}>
+                {author} ({comments.filter((c) => c.author === author).length})
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Comments list */}

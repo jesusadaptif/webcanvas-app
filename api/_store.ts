@@ -118,6 +118,64 @@ export async function getProjectFromStore(id: string): Promise<ProjectData> {
   return memoryStore[id];
 }
 
+export async function listProjectsFromStore(): Promise<
+  Array<{
+    id: string;
+    name: string;
+    framesCount: number;
+    openCommentsCount: number;
+    updatedAt: string;
+  }>
+> {
+  const redis = getRedisConfig();
+  if (redis) {
+    try {
+      const keysRes = await fetch(`${redis.url}/keys/webcanvas:*`, {
+        headers: { Authorization: `Bearer ${redis.token}` },
+      });
+      if (keysRes.ok) {
+        const keysJson = (await keysRes.json()) as { result?: string[] };
+        const keys = keysJson.result || [];
+        if (keys.length > 0) {
+          const items = await Promise.all(
+            keys.map(async (key) => {
+              const r = await fetch(`${redis.url}/get/${encodeURIComponent(key)}`, {
+                headers: { Authorization: `Bearer ${redis.token}` },
+              });
+              if (!r.ok) return null;
+              const j = (await r.json()) as { result?: string | null };
+              if (!j.result) return null;
+              return JSON.parse(j.result) as ProjectData;
+            }),
+          );
+          return items
+            .filter((p): p is ProjectData => Boolean(p))
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              framesCount: p.frames.length,
+              openCommentsCount: p.comments.filter((c) => !c.resolved).length,
+              updatedAt: p.updatedAt,
+            }))
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        }
+      }
+    } catch {
+      // Fallback to memoryStore
+    }
+  }
+
+  return Object.values(memoryStore)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      framesCount: p.frames.length,
+      openCommentsCount: p.comments.filter((c) => !c.resolved).length,
+      updatedAt: p.updatedAt,
+    }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export async function saveProjectToStore(project: ProjectData): Promise<void> {
   memoryStore[project.id] = project;
   const redis = getRedisConfig();
@@ -130,6 +188,21 @@ export async function saveProjectToStore(project: ProjectData): Promise<void> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(JSON.stringify(project)),
+      });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function deleteProjectFromStore(id: string): Promise<void> {
+  delete memoryStore[id];
+  const redis = getRedisConfig();
+  if (redis) {
+    try {
+      await fetch(`${redis.url}/del/${encodeURIComponent(`webcanvas:${id}`)}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${redis.token}` },
       });
     } catch {
       // ignore

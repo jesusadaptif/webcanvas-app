@@ -1,37 +1,63 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   CopyPlus,
+  FolderKanban,
+  FolderPlus,
   Globe,
   Layers,
   Monitor,
+  PanelLeftClose,
+  Pencil,
   Plus,
+  Search,
   Smartphone,
   Tablet,
   Trash2,
 } from 'lucide-react';
-import type { CommentThread, ViewportPreset, WebFrame } from '../types';
+import type { CommentThread, ProjectSummary, ViewportPreset, WebFrame } from '../types';
 
 interface FrameSidebarProps {
   frames: WebFrame[];
   comments: CommentThread[];
   selectedFrameId: string | null;
+  currentProjectId: string;
+  projectsList: ProjectSummary[];
   onFocusFrame: (frame: WebFrame) => void;
   onContextMenuFrame: (e: React.MouseEvent, frameId: string) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
   onOpenAddModal: () => void;
+  onSwitchProject: (projectId: string) => void;
+  onCreateNewProject: () => void;
+  onRenameProject: (projectId: string, newName: string) => void;
+  onDeleteProject: (projectId: string) => void;
+  onRefreshProjects: () => void;
+  onCollapse: () => void;
 }
 
 export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   frames,
   comments,
   selectedFrameId,
+  currentProjectId,
+  projectsList,
   onFocusFrame,
   onContextMenuFrame,
   onDuplicateFrame,
   onDeleteFrame,
   onOpenAddModal,
+  onSwitchProject,
+  onCreateNewProject,
+  onRenameProject,
+  onDeleteProject,
+  onRefreshProjects,
+  onCollapse,
 }) => {
+  const [activeTab, setActiveTab] = useState<'pages' | 'projects'>('pages');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+
   const getPresetIcon = (preset: ViewportPreset) => {
     switch (preset) {
       case 'desktop':
@@ -51,97 +77,264 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
     return 'mobile';
   };
 
+  const filteredProjects = projectsList.filter((p) => {
+    const q = projectSearch.trim().toLowerCase();
+    if (!q) return true;
+    return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+  });
+
   return (
     <aside className="w-60 bg-[#252525] border-r border-white/10 flex flex-col h-full shrink-0 z-20 hidden lg:flex">
-      <div className="px-3.5 py-3 border-b border-white/10 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-blue-400" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
-            Pages
-          </h2>
-          <span className="text-[11px] text-zinc-500">{frames.length}</span>
+      {/* Tabs: Pages | Proyectos + Collapse button */}
+      <div className="flex items-center gap-1 p-2 border-b border-white/10 bg-[#1e1e1e]/50">
+        <div className="grid grid-cols-2 gap-1 flex-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('pages')}
+            className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === 'pages'
+                ? 'bg-[#333] text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span>Pages ({frames.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('projects');
+              onRefreshProjects();
+            }}
+            className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === 'projects'
+                ? 'bg-[#333] text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Proyectos</span>
+          </button>
         </div>
         <button
           type="button"
-          onClick={onOpenAddModal}
-          title="Agregar nueva page web"
-          className="p-1 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+          onClick={onCollapse}
+          title="Contraer panel izquierdo"
+          className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
         >
-          <Plus className="w-4 h-4" />
+          <PanelLeftClose className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        {frames.length === 0 ? (
-          <p className="text-xs text-zinc-500 text-center py-8 px-3">
-            No hay pages en este proyecto.
-          </p>
-        ) : (
-          frames.map((frame) => {
-            const isSelected = selectedFrameId === frame.id;
-            const openCommentsCount = comments.filter(
-              (c) => c.frameId === frame.id && !c.resolved,
-            ).length;
-            const altPreset = getAlternatePreset(frame.preset);
+      {activeTab === 'pages' ? (
+        <>
+          <div className="px-3.5 py-2 border-b border-white/5 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Vistas del proyecto
+            </span>
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              title="Agregar nueva page web"
+              className="p-1 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
 
-            return (
-              <div
-                key={frame.id}
-                onClick={() => onFocusFrame(frame)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onContextMenuFrame(e, frame.id);
-                }}
-                className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors border ${
-                  isSelected
-                    ? 'bg-blue-500/15 border-blue-500/50 text-white'
-                    : 'border-transparent hover:bg-white/5 text-zinc-300'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  {getPresetIcon(frame.preset)}
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium truncate">{frame.title}</div>
-                    <div className="text-[10px] text-zinc-500 truncate">
-                      {frame.hasMobile
-                        ? `${frame.width}×${frame.height} + Mobile`
-                        : `${frame.width}×${frame.height}`}
+          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            {frames.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-8 px-3">
+                No hay pages en este proyecto.
+              </p>
+            ) : (
+              frames.map((frame) => {
+                const isSelected = selectedFrameId === frame.id;
+                const openCommentsCount = comments.filter(
+                  (c) => c.frameId === frame.id && !c.resolved,
+                ).length;
+                const altPreset = getAlternatePreset(frame.preset);
+
+                return (
+                  <div
+                    key={frame.id}
+                    onClick={() => onFocusFrame(frame)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onContextMenuFrame(e, frame.id);
+                    }}
+                    className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors border ${
+                      isSelected
+                        ? 'bg-blue-500/15 border-blue-500/50 text-white'
+                        : 'border-transparent hover:bg-white/5 text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {getPresetIcon(frame.preset)}
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium truncate">{frame.title}</div>
+                        <div className="text-[10px] text-zinc-500 truncate">
+                          {frame.hasMobile
+                            ? `${frame.width}×${frame.height} + Mobile`
+                            : `${frame.width}×${frame.height}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {openCommentsCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-blue-600/30 text-blue-300 text-[10px] font-semibold">
+                          {openCommentsCount}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        title={`Duplicar en formato ${altPreset}`}
+                        onClick={() => onDuplicateFrame(frame, altPreset)}
+                        className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <CopyPlus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Eliminar frame"
+                        onClick={() => onDeleteFrame(frame.id)}
+                        className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                </div>
-
-                <div
-                  className="flex items-center gap-1 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {openCommentsCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-blue-600/30 text-blue-300 text-[10px] font-semibold">
-                      {openCommentsCount}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    title={`Duplicar en formato ${altPreset}`}
-                    onClick={() => onDuplicateFrame(frame, altPreset)}
-                    className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <CopyPlus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Eliminar frame"
-                    onClick={() => onDeleteFrame(frame.id)}
-                    className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="p-2 border-b border-white/5 space-y-2">
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={projectSearch}
+                  onChange={(e) => setProjectSearch(e.target.value)}
+                  placeholder="Buscar proyecto..."
+                  className="w-full bg-black/35 border border-white/10 rounded-md pl-7 pr-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                />
               </div>
-            );
-          })
-        )}
-      </div>
+              <button
+                type="button"
+                onClick={onCreateNewProject}
+                title="Crear nuevo proyecto"
+                className="p-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white cursor-pointer shrink-0"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            {filteredProjects.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-8 px-3">
+                No se encontraron proyectos.
+              </p>
+            ) : (
+              filteredProjects.map((proj) => {
+                const isCurrent = proj.id === currentProjectId;
+                const isEditing = editingProjectId === proj.id;
+                const commitRename = () => {
+                  const trimmed = editingName.trim();
+                  if (trimmed && trimmed !== proj.name) {
+                    onRenameProject(proj.id, trimmed);
+                  }
+                  setEditingProjectId(null);
+                };
+                return (
+                  <div
+                    key={proj.id}
+                    onClick={() => {
+                      if (!isEditing) onSwitchProject(proj.id);
+                    }}
+                    className={`group w-full text-left px-2.5 py-2 rounded-lg transition-colors border cursor-pointer ${
+                      isCurrent
+                        ? 'bg-blue-500/15 border-blue-500/50 text-white'
+                        : 'border-transparent hover:bg-white/5 text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={commitRename}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitRename();
+                            } else if (e.key === 'Escape') {
+                              setEditingProjectId(null);
+                            }
+                          }}
+                          className="flex-1 min-w-0 bg-black/50 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                        />
+                      ) : (
+                        <span className="text-xs font-medium truncate">{proj.name}</span>
+                      )}
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-zinc-300 mr-0.5">
+                          {proj.id}
+                        </span>
+                        <button
+                          type="button"
+                          title="Renombrar proyecto"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingProjectId(proj.id);
+                            setEditingName(proj.name);
+                          }}
+                          className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar proyecto"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (
+                              window.confirm(
+                                `¿Eliminar el proyecto "${proj.name}" (${proj.id})?`,
+                              )
+                            ) {
+                              onDeleteProject(proj.id);
+                            }
+                          }}
+                          className="p-1 rounded hover:bg-red-500/20 text-zinc-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-zinc-500 mt-0.5">
+                      {proj.framesCount} {proj.framesCount === 1 ? 'page' : 'pages'} ·{' '}
+                      {proj.openCommentsCount} abiertos
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
     </aside>
   );
 };

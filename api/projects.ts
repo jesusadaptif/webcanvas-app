@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createStarterProject, saveProjectToStore } from './_store.js';
+import {
+  createStarterProject,
+  listProjectsFromStore,
+  saveProjectToStore,
+} from './_store.js';
 
 function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
@@ -18,6 +22,14 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  if (req.method === 'GET') {
+    const list = await listProjectsFromStore();
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(list));
+    return;
+  }
+
   if (req.method !== 'POST') {
     res.statusCode = 405;
     res.end('Method Not Allowed');
