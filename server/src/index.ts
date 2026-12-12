@@ -5,11 +5,22 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { CommentThread, ProjectData, WebFrame } from './types.js';
+import {
+  clearSessionCookie,
+  extractSessionToken,
+  hashPassword,
+  setSessionCookie,
+  signSessionToken,
+  toPublicUser,
+  verifyPassword,
+  verifySessionToken,
+} from './auth.js';
+import type { CommentThread, ProjectData, UserAccount, WebFrame } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '../data');
 const DATA_FILE = path.join(DATA_DIR, 'projects.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -30,6 +41,31 @@ function saveProjects(projects: Record<string, ProjectData>): void {
 }
 
 const projects: Record<string, ProjectData> = loadProjects();
+
+function loadUsers(): Record<string, UserAccount> {
+  if (!fs.existsSync(USERS_FILE)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(USERS_FILE, 'utf-8')) as Record<string, UserAccount>;
+  } catch {
+    return {};
+  }
+}
+
+function saveUsers(usersMap: Record<string, UserAccount>): void {
+  fs.writeFileSync(USERS_FILE, JSON.stringify(usersMap, null, 2), 'utf-8');
+}
+
+const usersByEmail: Record<string, UserAccount> = loadUsers();
+
+function findUserById(userId: string): UserAccount | null {
+  return Object.values(usersByEmail).find((u) => u.id === userId) || null;
+}
+
+function getRequestUser(req: express.Request): UserAccount | null {
+  const token = extractSessionToken(req);
+  const userId = token ? verifySessionToken(token) : null;
+  return userId ? findUserById(userId) : null;
+}
 
 function createStarterProject(id: string, name?: string): ProjectData {
   const now = new Date().toISOString();
@@ -88,8 +124,89 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/projects', (_req, res) => {
+app.get('/api/auth/me', (req, res) => {
+  const user = getRequestUser(req);
+  res.json({ user: user ? toPublicUser(user) : null });
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const color = typeof req.body?.color === 'string' ? req.body.color : '#3b82f6';
+
+  if (!email || !password || password.length < 4 || !name) {
+    res.status(400).json({ error: 'Completa nombre, correo y contraseña (mínimo 4 caracteres).' });
+    return;
+  }
+  if (usersByEmail[email]) {
+    res.status(409).json({ error: 'Ya existe una cuenta con ese correo.' });
+    return;
+  }
+
+  const user: UserAccount = {
+    id: `usr-${Math.random().toString(36).slice(2, 10)}`,
+    email,
+    name,
+    color,
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString(),
+  };
+  usersByEmail[email] = user;
+  saveUsers(usersByEmail);
+
+  const token = signSessionToken(user.id);
+  setSessionCookie(res, token);
+  res.status(201).json({ user: toPublicUser(user), token });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const user = email ? usersByEmail[email] : undefined;
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+    return;
+  }
+
+  const token = signSessionToken(user.id);
+  setSessionCookie(res, token);
+  res.json({ user: toPublicUser(user), token });
+});
+
+app.put('/api/auth/profile', (req, res) => {
+  const user = getRequestUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'No autenticado.' });
+    return;
+  }
+  if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+    user.name = req.body.name.trim();
+  }
+  if (typeof req.body?.color === 'string' && req.body.color) {
+    user.color = req.body.color;
+  }
+  usersByEmail[user.email] = user;
+  saveUsers(usersByEmail);
+  res.json({ user: toPublicUser(user) });
+});
+
+app.get('/api/projects', (req, res) => {
+  const user = getRequestUser(req);
   const list = Object.values(projects)
+    .filter((p) => {
+      if (!user) return p.id === 'demo' || (!p.ownerId && (!p.memberIds || p.memberIds.length === 0));
+      if (p.id === 'demo') return true;
+      if (p.ownerId === user.id) return true;
+      if (p.memberIds?.includes(user.id)) return true;
+      if (p.invitedEmails?.includes(user.email)) return true;
+      return false;
+    })
     .map((p) => ({
       id: p.id,
       name: p.name,
@@ -102,25 +219,56 @@ app.get('/api/projects', (_req, res) => {
 });
 
 app.post('/api/projects', (req, res) => {
+  const user = getRequestUser(req);
   const shortId = Math.random().toString(36).slice(2, 8);
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : undefined;
   const project = createStarterProject(shortId, name);
+  if (user) {
+    project.ownerId = user.id;
+    project.memberIds = [user.id];
+  }
   projects[shortId] = project;
   saveProjects(projects);
   res.status(201).json(project);
 });
 
 app.get('/api/projects/:id', (req, res) => {
+  const user = getRequestUser(req);
   const project = getOrCreateProject(req.params.id);
+  if (user) {
+    const members = new Set(project.memberIds || []);
+    if (!members.has(user.id)) {
+      members.add(user.id);
+      project.memberIds = Array.from(members);
+      if (!project.ownerId && project.id !== 'demo') {
+        project.ownerId = user.id;
+      }
+      saveProjects(projects);
+    }
+  }
   res.json(project);
 });
 
 app.put('/api/projects/:id', (req, res) => {
   const project = getOrCreateProject(req.params.id);
-  const { name, frames, comments } = req.body as Partial<ProjectData>;
+  const { name, frames, comments, inviteEmail } = req.body as Partial<ProjectData> & {
+    inviteEmail?: string;
+  };
   if (typeof name === 'string') project.name = name;
   if (Array.isArray(frames)) project.frames = frames;
   if (Array.isArray(comments)) project.comments = comments;
+  if (typeof inviteEmail === 'string' && inviteEmail.trim()) {
+    const norm = inviteEmail.trim().toLowerCase();
+    const invited = new Set(project.invitedEmails || []);
+    invited.add(norm);
+    project.invitedEmails = Array.from(invited);
+    const invitedUser = usersByEmail[norm];
+    if (invitedUser) {
+      const members = new Set(project.memberIds || []);
+      members.add(invitedUser.id);
+      project.memberIds = Array.from(members);
+    }
+  }
   project.updatedAt = new Date().toISOString();
   saveProjects(projects);
   res.json(project);

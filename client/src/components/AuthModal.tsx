@@ -1,0 +1,310 @@
+import React, { useState } from 'react';
+import { LogIn, LogOut, UserPlus, X } from 'lucide-react';
+import type { UserProfile } from '../types';
+
+const PROFILE_COLORS = [
+  '#3b82f6',
+  '#ec4899',
+  '#10b981',
+  '#f59e0b',
+  '#8b5cf6',
+  '#06b6d4',
+  '#ef4444',
+];
+
+interface AuthModalProps {
+  currentUser: UserProfile | null;
+  initialName: string;
+  initialColor: string;
+  onAuthSuccess: (user: UserProfile, token?: string) => void;
+  onLogout: () => void;
+  onContinueAsGuest: (name: string, color: string) => void;
+  onClose: () => void;
+}
+
+export const AuthModal: React.FC<AuthModalProps> = ({
+  currentUser,
+  initialName,
+  initialColor,
+  onAuthSuccess,
+  onLogout,
+  onContinueAsGuest,
+  onClose,
+}) => {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState(currentUser?.email || '');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState(
+    currentUser?.name || (initialName.startsWith('Invitado ') ? '' : initialName),
+  );
+  const [color, setColor] = useState(currentUser?.color || initialColor);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleProfileSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    setLoading(true);
+    setError('');
+    try {
+      const token = localStorage.getItem('webcanvas_token');
+      const res = await fetch('/api/auth/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ name: name.trim() || currentUser.name, color }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'No se pudo actualizar el perfil.');
+      } else if (data.user) {
+        onAuthSuccess(data.user);
+      }
+    } catch {
+      setError('Error de conexión.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email, password, name, color }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Error al autenticar.');
+      } else if (data.user) {
+        onAuthSuccess(data.user, data.token);
+      }
+    } catch {
+      setError('Error de conexión.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm bg-[#252525] border border-white/15 rounded-2xl shadow-2xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <div
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-white"
+              style={{ backgroundColor: color }}
+            >
+              {currentUser ? <UserPlus className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+            </div>
+            <h3 className="text-sm font-semibold text-white">
+              {currentUser ? 'Tu cuenta' : 'Accede a tus proyectos'}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {currentUser ? (
+          <form onSubmit={handleProfileSave} className="space-y-4">
+            <div className="text-xs text-zinc-400">
+              Conectado como <span className="text-zinc-200 font-medium">{currentUser.email}</span>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Nombre visible
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-2">
+                Color distintivo
+              </label>
+              <div className="flex items-center gap-2">
+                {PROFILE_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setColor(c)}
+                    className={`w-7 h-7 rounded-full transition-transform cursor-pointer ${
+                      color === c ? 'scale-110 ring-2 ring-white' : 'opacity-75 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+            {error && <p className="text-xs text-red-400">{error}</p>}
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-red-400 hover:bg-red-500/15 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Cerrar sesión</span>
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer disabled:opacity-50"
+              >
+                {loading ? 'Guardando...' : 'Guardar'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-black/30 border border-white/10 mb-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                }}
+                className={`py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                  mode === 'login' ? 'bg-[#333] text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setError('');
+                }}
+                className={`py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                  mode === 'register' ? 'bg-[#333] text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Crear cuenta
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-3">
+              {mode === 'register' && (
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Nombre
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ej: Jesús Pérez"
+                    className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  Correo electrónico
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="tu@correo.com"
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  Contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mínimo 4 caracteres"
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {mode === 'register' && (
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    Color distintivo
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {PROFILE_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setColor(c)}
+                        className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
+                          color === c
+                            ? 'scale-110 ring-2 ring-white'
+                            : 'opacity-75 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {error && <p className="text-xs text-red-400">{error}</p>}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer disabled:opacity-50"
+              >
+                {loading
+                  ? 'Procesando...'
+                  : mode === 'login'
+                    ? 'Iniciar sesión'
+                    : 'Crear cuenta y entrar'}
+              </button>
+            </form>
+
+            <div className="mt-3 pt-3 border-t border-white/10 text-center">
+              <button
+                type="button"
+                onClick={() =>
+                  onContinueAsGuest(name.trim() || initialName, color)
+                }
+                className="text-[11px] text-zinc-400 hover:text-zinc-200 underline cursor-pointer"
+              >
+                Continuar como invitado sin guardar proyectos en la nube
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

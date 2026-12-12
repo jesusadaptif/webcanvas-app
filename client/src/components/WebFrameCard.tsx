@@ -16,6 +16,13 @@ import {
   CopyPlus,
 } from 'lucide-react';
 import {
+  MentionDropdown,
+  applyMentionSelection,
+  getActiveMentionQuery,
+  renderTextWithMentions,
+  useDraftStorage,
+} from './MentionHelpers';
+import {
   VIEWPORT_PRESETS,
   getAuthorInitials,
   type CanvasTool,
@@ -31,6 +38,7 @@ interface WebFrameCardProps {
   zoom: number;
   isSelected: boolean;
   activeCommentId: string | null;
+  mentionSuggestions?: string[];
   draftPin: { frameId: string; x: number; y: number; width?: number; height?: number } | null;
   reloadToken?: number;
   onSelectFrame: (frameId: string) => void;
@@ -66,6 +74,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   zoom,
   isSelected,
   activeCommentId,
+  mentionSuggestions = [],
   draftPin,
   reloadToken = 0,
   onSelectFrame,
@@ -85,8 +94,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 }) => {
   const [urlInput, setUrlInput] = useState(frame.url);
   const [reloadKey, setReloadKey] = useState(0);
-  const [draftText, setDraftText] = useState('');
-  const [replyText, setReplyText] = useState('');
+  const [draftText, setDraftText, clearDraftText] = useDraftStorage(
+    `webcanvas_draft_new_${frame.id}`,
+  );
+  const [replyText, setReplyText, clearReplyText] = useDraftStorage(
+    `webcanvas_draft_reply_${activeCommentId || 'none'}`,
+  );
   const [showDupMenu, setShowDupMenu] = useState(false);
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -1098,7 +1111,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   </div>
 
                   <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
-                    {comment.text}
+                    {renderTextWithMentions(comment.text)}
                   </p>
 
                   {comment.replies.length > 0 && (
@@ -1111,18 +1124,28 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                           >
                             {r.author}
                           </span>
-                          <span className="text-zinc-300">{r.text}</span>
+                          <span className="text-zinc-300">
+                            {renderTextWithMentions(r.text)}
+                          </span>
                         </div>
                       ))}
                     </div>
                   )}
+
+                  <MentionDropdown
+                    query={getActiveMentionQuery(replyText)}
+                    suggestions={mentionSuggestions}
+                    onSelect={(name) =>
+                      setReplyText(applyMentionSelection(replyText, name))
+                    }
+                  />
 
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (!replyText.trim()) return;
                       onReplyComment(comment.id, replyText.trim());
-                      setReplyText('');
+                      clearReplyText();
                     }}
                     className="flex items-center gap-1.5"
                   >
@@ -1130,7 +1153,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Responder..."
+                      placeholder="Responder... (usa @ para mencionar)"
                       className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
                     />
                     <button
@@ -1175,24 +1198,31 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 e.preventDefault();
                 if (!draftText.trim()) return;
                 onSubmitDraftComment(draftText.trim());
-                setDraftText('');
+                clearDraftText();
               }}
               style={{ left: draftPin.width ? draftPin.width + 14 : 20 }}
               className="absolute top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
             >
+              <MentionDropdown
+                query={getActiveMentionQuery(draftText)}
+                suggestions={mentionSuggestions}
+                onSelect={(name) =>
+                  setDraftText(applyMentionSelection(draftText, name))
+                }
+              />
               <textarea
                 autoFocus
                 rows={2}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
-                placeholder="Escribe tu comentario sobre esta vista..."
+                placeholder="Escribe tu comentario... (usa @ para mencionar)"
                 className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     if (draftText.trim()) {
                       onSubmitDraftComment(draftText.trim());
-                      setDraftText('');
+                      clearDraftText();
                     }
                   }
                 }}
@@ -1201,7 +1231,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setDraftText('');
+                    clearDraftText();
                     onCancelDraft();
                   }}
                   className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10"

@@ -41,9 +41,21 @@ export interface CommentThread {
   replies: CommentReply[];
 }
 
+export interface UserAccount {
+  id: string;
+  email: string;
+  name: string;
+  color: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
 export interface ProjectData {
   id: string;
   name: string;
+  ownerId?: string;
+  memberIds?: string[];
+  invitedEmails?: string[];
   frames: WebFrame[];
   comments: CommentThread[];
   updatedAt: string;
