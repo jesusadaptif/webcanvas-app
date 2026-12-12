@@ -239,7 +239,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   }, [scrollRequest, frame.id]);
 
   const detectViewport = (localX: number): 'main' | 'mobile' => {
-    if (frame.hasMobile && localX >= frame.width + 12) return 'mobile';
+    if (frame.hasMobile && localX >= frame.width + 6) return 'mobile';
     return 'main';
   };
 
@@ -252,7 +252,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
   const mobileW = frame.mobileWidth || 390;
   const mobileH = frame.mobileHeight || 844;
-  const totalWidth = frame.hasMobile ? frame.width + mobileW + 24 : frame.width;
+  const totalWidth = frame.hasMobile ? frame.width + mobileW + 12 : frame.width;
   const totalHeight = frame.hasMobile ? Math.max(frame.height, mobileH) + 12 : frame.height;
 
   const syncInternalUrl = (newUrl: string) => {
@@ -996,7 +996,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           height: totalHeight,
         }}
       >
-        <div className="flex items-start gap-3 w-full h-full">
+        <div className="flex items-start gap-0 w-full h-full">
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
             className="relative bg-white rounded-lg overflow-hidden shrink-0"
@@ -1085,7 +1085,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           const visualY = comment.y - (curSc.y - (comment.scrollY || 0));
 
           const pad = frame.hasMobile ? 6 : 0;
-          const vpLeft = vp === 'mobile' ? pad + frame.width + 12 : pad;
+          const vpLeft = vp === 'mobile' ? pad + frame.width : pad;
           const vpTop = pad;
           const vpW = vp === 'mobile' ? mobileW : frame.width;
           const vpH = vp === 'mobile' ? mobileH : frame.height;

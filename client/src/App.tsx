@@ -21,13 +21,12 @@ import {
   PanelRightOpen,
 } from 'lucide-react';
 import { AddFrameModal } from './components/AddFrameModal';
-import { AuthModal } from './components/AuthModal';
 import { CanvasCommentLayer } from './components/CanvasCommentLayer';
 import { CommentSidebar, commentMentionsUser } from './components/CommentSidebar';
 import { FrameSidebar } from './components/FrameSidebar';
 import { PageContextMenu } from './components/PageContextMenu';
-import { ShareModal } from './components/ShareModal';
 import { WebFrameCard } from './components/WebFrameCard';
+import { WelcomeIdentityModal } from './components/WelcomeIdentityModal';
 import {
   VIEWPORT_PRESETS,
   type CanvasTool,
@@ -35,7 +34,6 @@ import {
   type CursorPresence,
   type ProjectData,
   type ProjectSummary,
-  type UserProfile,
   type ViewportPreset,
   type WebFrame,
 } from './types';
@@ -84,11 +82,9 @@ export default function App() {
   });
 
   const identity = useMemo(() => getOrCreateIdentity(), []);
-  const [authUser, setAuthUser] = useState<UserProfile | null>(null);
   const [userName, setUserName] = useState(identity.name);
   const [userColor, setUserColor] = useState(identity.color);
-  const [showIdentityModal, setShowIdentityModal] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
+  const [showIdentityModal, setShowIdentityModal] = useState(!identity.configured);
   const [showNotifications, setShowNotifications] = useState(false);
   const [seenMentionIds, setSeenMentionIds] = useState<string[]>(() => {
     try {
@@ -160,41 +156,14 @@ export default function App() {
   const undoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
   const lastDragSnapshotRef = useRef<number>(0);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    const token = localStorage.getItem('webcanvas_token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }, []);
-
   const fetchProjects = useCallback(() => {
-    fetch('/api/projects', {
-      headers: authHeaders(),
-      credentials: 'include',
-    })
+    fetch('/api/projects')
       .then((r) => (r.ok ? r.json() : []))
       .then((list: ProjectSummary[]) => {
         if (Array.isArray(list)) setProjectsList(list);
       })
       .catch(() => {});
-  }, [authHeaders]);
-
-  useEffect(() => {
-    fetch('/api/auth/me', {
-      headers: authHeaders(),
-      credentials: 'include',
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { user?: UserProfile | null } | null) => {
-        if (data?.user) {
-          setAuthUser(data.user);
-          setUserName(data.user.name);
-          setUserColor(data.user.color);
-          fetchProjects();
-        } else if (!identity.configured) {
-          setShowIdentityModal(true);
-        }
-      })
-      .catch(() => {});
-  }, [authHeaders, fetchProjects, identity.configured]);
+  }, []);
 
   useEffect(() => {
     fetchProjects();
@@ -218,8 +187,7 @@ export default function App() {
       }
       fetch(`/api/projects/${encodeURIComponent(targetId)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName }),
       }).catch(() => {});
     },
@@ -307,10 +275,7 @@ export default function App() {
     setDraftPin(null);
 
     let cancelled = false;
-    fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
-      headers: authHeaders(),
-      credentials: 'include',
-    })
+    fetch(`/api/projects/${encodeURIComponent(projectId)}`)
       .then(async (r) => {
         if (!r.ok) return null;
         const ct = r.headers.get('content-type') || '';
@@ -355,10 +320,7 @@ export default function App() {
 
     const pollTimer = window.setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) return;
-      fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
-      headers: authHeaders(),
-      credentials: 'include',
-    })
+      fetch(`/api/projects/${encodeURIComponent(projectId)}`)
         .then(async (r) => {
           if (!r.ok) return null;
           const ct = r.headers.get('content-type') || '';
@@ -674,8 +636,7 @@ export default function App() {
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'Nuevo Proyecto Web' }),
       });
       const created = (await res.json()) as ProjectData;
@@ -696,7 +657,7 @@ export default function App() {
     if (!project) return;
     const dims = VIEWPORT_PRESETS[data.preset];
     const getFrameSpan = (f: WebFrame) =>
-      f.hasMobile ? f.width + (f.mobileWidth || 390) + 24 : f.width;
+      f.hasMobile ? f.width + (f.mobileWidth || 390) + 12 : f.width;
     const maxX = project.frames.reduce((acc, f) => Math.max(acc, f.x + getFrameSpan(f)), 0);
     const gap = 80;
     const startX = project.frames.length === 0 ? 120 : maxX + gap;
@@ -820,15 +781,7 @@ export default function App() {
     const nextProject = { ...project, comments: [...project.comments, newComment] };
     setProject(nextProject);
     sendWs({ type: 'comment:add', comment: newComment });
-    fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      credentials: 'include',
-      body: JSON.stringify({
-        comments: nextProject.comments,
-        notifyComment: { author: userName, text },
-      }),
-    }).catch(() => {});
+    persistViaHttp(nextProject);
     setDraftPin(null);
     setActiveCommentId(newComment.id);
     setTool('select');
@@ -857,15 +810,7 @@ export default function App() {
       comments: nextComments,
     });
     sendWs({ type: 'comment:update', comment: updated });
-    fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      credentials: 'include',
-      body: JSON.stringify({
-        comments: nextComments,
-        notifyComment: { author: userName, text },
-      }),
-    }).catch(() => {});
+    persistViaHttp({ ...project, comments: nextComments });
   };
 
   const handleToggleResolve = (commentId: string) => {
@@ -1148,33 +1093,6 @@ export default function App() {
     }
   };
 
-  const handleToggleEmailPref = async (
-    key: 'allComments' | 'mentionsOnly',
-    value: boolean,
-  ) => {
-    if (!authUser) return;
-    const nextPrefs = {
-      allComments: authUser.emailPrefs?.allComments ?? true,
-      mentionsOnly: authUser.emailPrefs?.mentionsOnly ?? true,
-      [key]: value,
-    };
-    setAuthUser({ ...authUser, emailPrefs: nextPrefs });
-    try {
-      const res = await fetch('/api/auth/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        credentials: 'include',
-        body: JSON.stringify({ emailPrefs: nextPrefs }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { user?: UserProfile };
-        if (data.user) setAuthUser(data.user);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   const mentionSuggestions = useMemo(() => {
     const names = new Set<string>();
     if (userName) names.add(userName);
@@ -1297,24 +1215,18 @@ export default function App() {
           )}
         </button>
 
-        {/* Collaborator profile / Login button */}
+        {/* Collaborator profile button */}
         <button
           type="button"
           onClick={() => setShowIdentityModal(true)}
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-xs shrink-0 whitespace-nowrap cursor-pointer"
-          title={
-            authUser
-              ? `Conectado como ${authUser.email}`
-              : 'Iniciar sesión para guardar tus proyectos en la nube'
-          }
+          title="Cambiar tu nombre y color de colaborador"
         >
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0"
             style={{ backgroundColor: userColor }}
           />
-          <span className="text-zinc-200 max-w-[110px] truncate">
-            {authUser ? userName : 'Iniciar sesión'}
-          </span>
+          <span className="text-zinc-200 max-w-[110px] truncate">{userName}</span>
         </button>
 
         {/* Notifications Bell (Unread Mentions) */}
@@ -1388,50 +1300,6 @@ export default function App() {
                   })}
                 </div>
               )}
-
-              {/* Quick Email Notification Toggles */}
-              <div className="mt-2 pt-2 border-t border-white/10 px-1 space-y-1.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Correos automáticos
-                </div>
-                {authUser ? (
-                  <>
-                    <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 cursor-pointer">
-                      <span>Todos los comentarios</span>
-                      <input
-                        type="checkbox"
-                        checked={authUser.emailPrefs?.allComments ?? true}
-                        onChange={(e) =>
-                          handleToggleEmailPref('allComments', e.target.checked)
-                        }
-                        className="rounded border-white/20 bg-black/40 text-blue-500 cursor-pointer"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 cursor-pointer">
-                      <span>Solo si me mencionan (@)</span>
-                      <input
-                        type="checkbox"
-                        checked={authUser.emailPrefs?.mentionsOnly ?? true}
-                        onChange={(e) =>
-                          handleToggleEmailPref('mentionsOnly', e.target.checked)
-                        }
-                        className="rounded border-white/20 bg-black/40 text-blue-500 cursor-pointer"
-                      />
-                    </label>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowNotifications(false);
-                      setShowIdentityModal(true);
-                    }}
-                    className="text-[11px] text-blue-400 hover:underline cursor-pointer"
-                  >
-                    Inicia sesión para configurar tus correos
-                  </button>
-                )}
-              </div>
             </div>
           )}
         </div>
@@ -1448,7 +1316,7 @@ export default function App() {
         {/* Share */}
         <button
           type="button"
-          onClick={() => setShowShareModal(true)}
+          onClick={handleCopyShareLink}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
         >
           {copiedLink ? (
@@ -1769,84 +1637,12 @@ export default function App() {
           }}
         />
       )}
-      {showShareModal && project && (
-        <ShareModal
-          projectId={project.id}
-          projectName={project.name}
-          invitedEmails={project.invitedEmails || []}
-          onInviteEmail={async (email) => {
-            const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              credentials: 'include',
-              body: JSON.stringify({ inviteEmail: email }),
-            });
-            if (res.ok) {
-              const updated = (await res.json()) as ProjectData;
-              setProject(updated);
-            }
-          }}
-          onClose={() => setShowShareModal(false)}
-        />
-      )}
-
       {showIdentityModal && (
-        <AuthModal
-          currentUser={authUser}
+        <WelcomeIdentityModal
           initialName={userName}
           initialColor={userColor}
-          onAuthSuccess={(user, token) => {
-            if (token) {
-              localStorage.setItem('webcanvas_token', token);
-            }
-            setAuthUser(user);
-            setUserName(user.name);
-            setUserColor(user.color);
-            identity.configured = true;
-            localStorage.setItem(
-              'webcanvas_identity',
-              JSON.stringify({
-                clientId: identity.clientId,
-                name: user.name,
-                color: user.color,
-                configured: true,
-              }),
-            );
-            setShowIdentityModal(false);
-            // Re-fetch current project & user's projects list
-            fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
-              headers: token ? { Authorization: `Bearer ${token}` } : authHeaders(),
-              credentials: 'include',
-            })
-              .then((r) => (r.ok ? r.json() : null))
-              .then((data: ProjectData | null) => {
-                if (data) setProject(data);
-              })
-              .catch(() => {});
-            fetchProjects();
-          }}
-          onLogout={async () => {
-            await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(
-              () => {},
-            );
-            localStorage.removeItem('webcanvas_token');
-            setAuthUser(null);
-            setShowIdentityModal(false);
-            fetchProjects();
-          }}
-          onDeleteAccount={async () => {
-            const res = await fetch('/api/auth/account', {
-              method: 'DELETE',
-              headers: authHeaders(),
-              credentials: 'include',
-            });
-            if (!res.ok) throw new Error('Delete failed');
-            localStorage.removeItem('webcanvas_token');
-            setAuthUser(null);
-            setShowIdentityModal(false);
-            fetchProjects();
-          }}
-          onContinueAsGuest={(newName, newColor) => {
+          isFirstTime={!identity.configured}
+          onSave={(newName, newColor) => {
             setUserName(newName);
             setUserColor(newColor);
             identity.configured = true;
