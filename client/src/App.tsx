@@ -189,13 +189,39 @@ export default function App() {
 
     let cancelled = false;
     fetch(`/api/projects/${encodeURIComponent(projectId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: ProjectData | null) => {
-        if (!cancelled && data) {
-          setProject((prev) => prev || data);
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return null;
+        return (await r.json()) as ProjectData;
+      })
+      .then((data) => {
+        if (!cancelled) {
+          setProject((prev) =>
+            prev ||
+            data || {
+              id: projectId,
+              name: `Proyecto ${projectId}`,
+              frames: [],
+              comments: [],
+              updatedAt: new Date().toISOString(),
+            },
+          );
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) {
+          setProject((prev) =>
+            prev || {
+              id: projectId,
+              name: `Proyecto ${projectId}`,
+              frames: [],
+              comments: [],
+              updatedAt: new Date().toISOString(),
+            },
+          );
+        }
+      });
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws?projectId=${encodeURIComponent(
