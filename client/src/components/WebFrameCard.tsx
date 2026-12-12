@@ -131,6 +131,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const mobileBoxRef = React.useRef<HTMLDivElement>(null);
   const wheelTimerRef = React.useRef<number | null>(null);
   const initialLoadDoneRef = React.useRef(false);
+  const mainScrollElRef = React.useRef<Element | null>(null);
+  const mobileScrollElRef = React.useRef<Element | null>(null);
 
   const historyIndexRef = React.useRef(0);
   historyIndexRef.current = historyIndex;
@@ -214,9 +216,19 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     if (!scrollRequest || scrollRequest.frameId !== frame.id) return;
     const targetIframe =
       scrollRequest.viewport === 'mobile' ? mobileIframeRef.current : mainIframeRef.current;
-    if (!targetIframe?.contentWindow) return;
+    const scrollEl =
+      scrollRequest.viewport === 'mobile'
+        ? mobileScrollElRef.current
+        : mainScrollElRef.current;
     try {
-      targetIframe.contentWindow.scrollTo({
+      if (scrollEl && scrollEl.scrollHeight > scrollEl.clientHeight) {
+        scrollEl.scrollTo({
+          left: scrollRequest.scrollX,
+          top: scrollRequest.scrollY,
+          behavior: 'smooth',
+        });
+      }
+      targetIframe?.contentWindow?.scrollTo({
         left: scrollRequest.scrollX,
         top: scrollRequest.scrollY,
         behavior: 'smooth',
@@ -273,18 +285,27 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
         onSelectFrame(frame.id);
       });
 
-      const readScroll = () => {
-        const root = doc.scrollingElement || doc.documentElement || doc.body;
-        const sx = Math.round(root?.scrollLeft ?? win.scrollX ?? 0);
-        const sy = Math.round(root?.scrollTop ?? win.scrollY ?? 0);
+      const readScroll = (ev?: Event) => {
+        const defaultRoot = doc.scrollingElement || doc.documentElement || doc.body;
+        let targetEl: Element | null = defaultRoot;
+        if (ev?.target && ev.target !== doc && ev.target instanceof Element) {
+          if (ev.target.scrollHeight > ev.target.clientHeight + 1 || ev.target.scrollWidth > ev.target.clientWidth + 1) {
+            targetEl = ev.target;
+          }
+        }
+        const sx = Math.round(targetEl?.scrollLeft ?? win.scrollX ?? 0);
+        const sy = Math.round(targetEl?.scrollTop ?? win.scrollY ?? 0);
         if (isMain) {
+          if (targetEl) mainScrollElRef.current = targetEl;
           setMainScroll({ x: sx, y: sy });
         } else {
+          if (targetEl) mobileScrollElRef.current = targetEl;
           setMobileScroll({ x: sx, y: sy });
         }
       };
       readScroll();
       win.addEventListener('scroll', readScroll, { passive: true });
+      doc.addEventListener('scroll', readScroll, { capture: true, passive: true });
 
       doc.addEventListener('contextmenu', (ev: MouseEvent) => {
         ev.preventDefault();
