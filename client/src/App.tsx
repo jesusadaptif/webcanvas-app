@@ -3,13 +3,14 @@ import {
   Bell,
   Check,
   Copy,
+  Eye,
+  EyeOff,
   FolderPlus,
   Globe,
   Hand,
   Layers,
   MessageSquare,
   MousePointer,
-  MousePointerClick,
   Plus,
   Users,
   ZoomIn,
@@ -99,6 +100,7 @@ export default function App() {
 
   const [project, setProject] = useState<ProjectData | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
+  const [canvasCommentsMode, setCanvasCommentsMode] = useState<'all' | 'open' | 'hidden'>('all');
   const [spacePressed, setSpacePressed] = useState(false);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
@@ -528,8 +530,6 @@ export default function App() {
         setTool('hand');
       } else if (e.key.toLowerCase() === 'c') {
         setTool('comment');
-      } else if (e.key.toLowerCase() === 'i') {
-        setTool('interact');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (activeCommentId) {
           e.preventDefault();
@@ -1153,6 +1153,19 @@ export default function App() {
     [mentionNotifications, seenMentionIds],
   );
 
+  const cycleCanvasCommentsMode = useCallback(() => {
+    setCanvasCommentsMode((prev) =>
+      prev === 'all' ? 'open' : prev === 'open' ? 'hidden' : 'all',
+    );
+  }, []);
+
+  const visibleCanvasComments = useMemo(() => {
+    const all = project?.comments || [];
+    if (canvasCommentsMode === 'hidden') return [];
+    if (canvasCommentsMode === 'open') return all.filter((c) => !c.resolved);
+    return all;
+  }, [project?.comments, canvasCommentsMode]);
+
   const markMentionsAsSeen = (ids: string[]) => {
     const merged = Array.from(new Set([...seenMentionIds, ...ids]));
     setSeenMentionIds(merged);
@@ -1500,7 +1513,7 @@ export default function App() {
               <WebFrameCard
                 key={frame.id}
                 frame={frame}
-                comments={project.comments.filter((c) => c.frameId === frame.id)}
+                comments={visibleCanvasComments.filter((c) => c.frameId === frame.id)}
                 tool={effectiveTool}
                 zoom={zoom}
                 isSelected={selectedFrameId === frame.id}
@@ -1533,7 +1546,7 @@ export default function App() {
 
             {/* Free-floating Canvas Comments */}
             <CanvasCommentLayer
-              comments={(project?.comments || []).filter((c) => c.frameId === 'canvas')}
+              comments={visibleCanvasComments.filter((c) => c.frameId === 'canvas')}
               zoom={zoom}
               activeCommentId={activeCommentId}
               mentionSuggestions={mentionSuggestions}
@@ -1640,11 +1653,23 @@ export default function App() {
             />
             <div className="w-px h-5 bg-white/10 mx-1" />
             <ToolButton
-              active={effectiveTool === 'interact'}
-              onClick={() => setTool('interact')}
-              label="Interactuar con la web (I)"
-              icon={<MousePointerClick className="w-4 h-4" />}
-              text="Interactuar"
+              active={canvasCommentsMode !== 'all'}
+              onClick={cycleCanvasCommentsMode}
+              label="Visibilidad de pines en canvas (Todos / Sin resueltos / Ocultos)"
+              icon={
+                canvasCommentsMode === 'hidden' ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )
+              }
+              text={
+                canvasCommentsMode === 'all'
+                  ? 'Pines: Todos'
+                  : canvasCommentsMode === 'open'
+                    ? 'Sin resueltos'
+                    : 'Pines ocultos'
+              }
             />
           </div>
         </div>
@@ -1656,6 +1681,8 @@ export default function App() {
             frames={project?.frames || []}
             activeCommentId={activeCommentId}
             currentUserName={userName}
+            canvasCommentsMode={canvasCommentsMode}
+            onCycleCanvasCommentsMode={cycleCanvasCommentsMode}
             onSelectComment={focusComment}
             onToggleResolve={handleToggleResolve}
             onDeleteComment={handleDeleteComment}
@@ -1674,10 +1701,6 @@ export default function App() {
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={() => setContextMenu(null)}
-          onInteract={() => {
-            setSelectedFrameId(contextMenuFrame.id);
-            setTool('interact');
-          }}
           onComment={() => {
             setSelectedFrameId(contextMenuFrame.id);
             if (contextMenu.localPos) {

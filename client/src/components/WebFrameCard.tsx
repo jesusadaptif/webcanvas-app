@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Globe,
+  Maximize2,
+  Minimize2,
   Monitor,
   Tablet,
   Smartphone,
@@ -11,6 +14,7 @@ import {
   Shield,
   MessageSquare,
   Check,
+  ChevronDown,
   Send,
   X,
   CopyPlus,
@@ -30,6 +34,7 @@ import {
   type ViewportPreset,
   type WebFrame,
 } from '../types';
+import { exportFramePng } from '../utils/exportFramePng';
 
 interface WebFrameCardProps {
   frame: WebFrame;
@@ -118,6 +123,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     `webcanvas_draft_reply_${activeCommentId || 'none'}`,
   );
   const [showDupMenu, setShowDupMenu] = useState(false);
+  const [showSizeMenu, setShowSizeMenu] = useState(false);
+  const [showMobileSizeMenu, setShowMobileSizeMenu] = useState(false);
+  const [exportingPng, setExportingPng] = useState<'main' | 'mobile' | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [showExportMenu, setShowExportMenu] = useState<'main' | 'mobile' | null>(null);
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [iframeNavCount, setIframeNavCount] = useState(0);
@@ -798,6 +808,25 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     navigateToUrl(urlInput);
   };
 
+  const quickScreenSizes: Array<{
+    label: string;
+    width: number;
+    height: number;
+    preset: Exclude<ViewportPreset, 'custom'>;
+  }> = [
+    { label: 'Desktop', width: 1440, height: 900, preset: 'desktop' },
+    { label: 'Laptop', width: 1280, height: 800, preset: 'desktop' },
+    { label: 'Tablet', width: 768, height: 1024, preset: 'tablet' },
+    { label: 'Mobile', width: 375, height: 812, preset: 'mobile' },
+    { label: 'Mobile L', width: 390, height: 844, preset: 'mobile' },
+  ];
+
+  const mobileQuickSizes = [
+    { label: 'Mobile S', width: 375, height: 812 },
+    { label: 'Mobile', width: 390, height: 844 },
+    { label: 'Mobile L', width: 430, height: 932 },
+  ];
+
   const applyPreset = (preset: Exclude<ViewportPreset, 'custom'>) => {
     const dims = VIEWPORT_PRESETS[preset];
     onUpdateFrame({
@@ -806,6 +835,122 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       width: dims.width,
       height: dims.height,
     });
+  };
+
+  const handleExportPng = async (viewport: 'main' | 'mobile', fullPage = false) => {
+    if (exportingPng) return;
+    setShowExportMenu(null);
+    setExportingPng(viewport);
+    const isMobileVp = viewport === 'mobile';
+    const targetIframe = isMobileVp ? mobileIframeRef.current : mainIframeRef.current;
+    const w = isMobileVp ? mobileW : frame.width;
+    const h = isMobileVp ? mobileH : frame.height;
+    const vpLeft = isMobileVp ? 3 + frame.width : 3;
+    const scroll = isMobileVp ? mobileScroll : mainScroll;
+    const vpComments = comments.filter((c) => (c.viewport || 'main') === viewport);
+    const safeTitle = (frame.title || 'webcanvas')
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/gi, '-')
+      .replace(/^-|-$/g, '');
+
+    const result = await exportFramePng({
+      iframe: targetIframe,
+      width: w,
+      height: h,
+      vpLeft,
+      vpTop: 3,
+      scroll,
+      comments: vpComments,
+      fileName: `${safeTitle || 'pagina'}-${isMobileVp ? 'mobile' : 'desktop'}${fullPage ? '-completa' : ''}.png`,
+      includeComments: true,
+      fullPage,
+    });
+
+    setExportingPng(null);
+    if (!result.ok) {
+      setExportNotice(
+        result.reason === 'cross-origin'
+          ? 'Activa el modo Proxy en esta vista para exportar PNG'
+          : 'No se pudo generar el PNG de esta vista',
+      );
+    } else {
+      setExportNotice(fullPage ? 'PNG de página completa descargado' : 'PNG descargado');
+    }
+    window.setTimeout(() => setExportNotice(null), 3500);
+  };
+
+  const isMainFullPage = frame.prevHeight != null;
+  const isMobileFullPage = frame.prevMobileHeight != null;
+
+  const handleToggleFullPage = (viewport: 'main' | 'mobile') => {
+    const isMobileVp = viewport === 'mobile';
+
+    if (isMobileVp && frame.prevMobileHeight != null) {
+      onUpdateFrame({
+        ...frame,
+        mobileHeight: frame.prevMobileHeight,
+        prevMobileHeight: undefined,
+      });
+      return;
+    }
+
+    if (!isMobileVp && frame.prevHeight != null) {
+      onUpdateFrame({
+        ...frame,
+        height: frame.prevHeight,
+        preset: frame.prevPreset || frame.preset,
+        prevHeight: undefined,
+        prevPreset: undefined,
+      });
+      return;
+    }
+
+    const targetIframe = isMobileVp ? mobileIframeRef.current : mainIframeRef.current;
+    let doc: Document | null = null;
+    try {
+      doc = targetIframe?.contentDocument || targetIframe?.contentWindow?.document || null;
+    } catch {
+      doc = null;
+    }
+
+    if (!doc || !doc.documentElement) {
+      setExportNotice('Activa el modo Proxy en esta vista para expandir la página completa');
+      window.setTimeout(() => setExportNotice(null), 3500);
+      return;
+    }
+
+    const currentH = isMobileVp ? mobileH : frame.height;
+    const docScrollH = Math.max(
+      doc.documentElement.scrollHeight || 0,
+      doc.body?.scrollHeight || 0,
+    );
+    const fullH = Math.min(12000, Math.max(400, docScrollH, currentH));
+
+    // If frame was already left expanded without prevHeight metadata, restore default height
+    if (currentH > 1200 && fullH <= currentH + 20) {
+      if (isMobileVp) {
+        onUpdateFrame({ ...frame, mobileHeight: 844, prevMobileHeight: undefined });
+      } else {
+        onUpdateFrame({ ...frame, height: 800, preset: 'desktop', prevHeight: undefined, prevPreset: undefined });
+      }
+      return;
+    }
+
+    if (isMobileVp) {
+      onUpdateFrame({
+        ...frame,
+        prevMobileHeight: mobileH,
+        mobileHeight: fullH,
+      });
+    } else {
+      onUpdateFrame({
+        ...frame,
+        prevHeight: frame.height,
+        prevPreset: frame.preset,
+        preset: 'custom',
+        height: fullH,
+      });
+    }
   };
 
   return (
@@ -824,12 +969,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       }}
     >
       {/* Separate Top Option Bars for Desktop and Mobile (even when connected) */}
-      <div className="flex items-start gap-1.5 mb-1.5" style={{ width: totalWidth }}>
+      {exportNotice && (
+        <div className="mb-1.5 px-2.5 py-1 rounded-md bg-blue-600/90 text-white text-[11px] font-medium shadow-lg w-fit">
+          {exportNotice}
+        </div>
+      )}
+      <div className="flex items-start gap-2 mb-2" style={{ width: totalWidth }}>
         {/* Main / Desktop Top Bar */}
         <div
           onPointerDown={handleHeaderPointerDown}
           style={{ width: frame.hasMobile ? frame.width + 6 : totalWidth }}
-          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors shrink-0 ${
+          className={`flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border text-sm transition-colors shrink-0 ${
             tool === 'hand' ? 'cursor-grab' : 'cursor-move'
           } ${
             isSelected
@@ -838,45 +988,91 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-            <span className="font-medium truncate max-w-[140px]">{frame.title}</span>
-            <span className="text-[11px] text-zinc-500 shrink-0">
-              {frame.width}×{frame.height}
-            </span>
+            <Globe className="w-4 h-4 text-blue-400 shrink-0" />
+            <span className="font-medium truncate max-w-[160px] text-sm">{frame.title}</span>
+            <div
+              className="relative shrink-0"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setShowSizeMenu((v) => !v)}
+                title="Cambiar tamaño de pantalla rápido"
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-black/30 hover:bg-white/10 border border-white/10 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <span>
+                  {frame.width}×{frame.height}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+              </button>
+              {showSizeMenu && (
+                <div className="absolute left-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
+                  {quickScreenSizes.map((opt) => {
+                    const isCurrent =
+                      frame.width === opt.width && frame.height === opt.height;
+                    return (
+                      <button
+                        key={`${opt.label}-${opt.width}`}
+                        type="button"
+                        onClick={() => {
+                          onUpdateFrame({
+                            ...frame,
+                            preset: opt.preset,
+                            width: opt.width,
+                            height: opt.height,
+                          });
+                          setShowSizeMenu(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer ${
+                          isCurrent
+                            ? 'bg-blue-600/20 text-blue-300 font-medium'
+                            : 'text-zinc-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="font-mono text-zinc-400">
+                          {opt.width}×{opt.height}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* URL bar + Browser Navigation (Back, Forward, Refresh) */}
           <div
-            className="flex items-center gap-1 flex-1 max-w-[340px]"
+            className="flex items-center gap-1.5 flex-1 max-w-[360px]"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               title="Atrás"
               onClick={handleGoBack}
-              className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
+              className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
                 canGoBack ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
               }`}
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               title="Adelante"
               onClick={handleGoForward}
-              className={`p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
+              className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
                 canGoForward ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
               }`}
             >
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-4 h-4" />
             </button>
             <button
               type="button"
               title="Recargar página (Refresh)"
               onClick={handleRefresh}
-              className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
             >
-              <RotateCw className="w-3.5 h-3.5" />
+              <RotateCw className="w-4 h-4" />
             </button>
             <form onSubmit={handleUrlSubmit} className="flex-1 min-w-0">
               <input
@@ -884,48 +1080,48 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 placeholder="https://..."
-                className="w-full bg-black/35 border border-white/10 rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                className="w-full bg-black/35 border border-white/10 rounded-md px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
               />
             </form>
           </div>
 
           {/* Quick actions */}
           <div
-            className="flex items-center gap-1 shrink-0"
+            className="flex items-center gap-1.5 shrink-0"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               title="Desktop (1280×800)"
               onClick={() => applyPreset('desktop')}
-              className={`p-1 rounded hover:bg-white/10 ${
+              className={`p-1.5 rounded-md hover:bg-white/10 ${
                 frame.preset === 'desktop' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
               }`}
             >
-              <Monitor className="w-3.5 h-3.5" />
+              <Monitor className="w-4 h-4" />
             </button>
             <button
               type="button"
               title="Tablet (768×1024)"
               onClick={() => applyPreset('tablet')}
-              className={`p-1 rounded hover:bg-white/10 ${
+              className={`p-1.5 rounded-md hover:bg-white/10 ${
                 frame.preset === 'tablet' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
               }`}
             >
-              <Tablet className="w-3.5 h-3.5" />
+              <Tablet className="w-4 h-4" />
             </button>
             <button
               type="button"
               title="Mobile (390×844)"
               onClick={() => applyPreset('mobile')}
-              className={`p-1 rounded hover:bg-white/10 ${
+              className={`p-1.5 rounded-md hover:bg-white/10 ${
                 frame.preset === 'mobile' ? 'text-blue-400 bg-white/10' : 'text-zinc-400'
               }`}
             >
-              <Smartphone className="w-3.5 h-3.5" />
+              <Smartphone className="w-4 h-4" />
             </button>
 
-            <div className="w-px h-3.5 bg-white/10 mx-0.5" />
+            <div className="w-px h-4 bg-white/10 mx-0.5" />
 
             <button
               type="button"
@@ -942,13 +1138,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   mobileHeight: frame.mobileHeight || 844,
                 })
               }
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 border ${
+              className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 border ${
                 frame.hasMobile
                   ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
                   : 'border-zinc-600 bg-zinc-800 text-zinc-400'
               }`}
             >
-              <Smartphone className="w-3 h-3" />
+              <Smartphone className="w-3.5 h-3.5" />
               +Mobile
             </button>
 
@@ -960,13 +1156,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   : 'Modo Directo activo. Clic para usar Proxy.'
               }
               onClick={() => onUpdateFrame({ ...frame, useProxy: !frame.useProxy })}
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 border ${
+              className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 border ${
                 frame.useProxy
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                   : 'border-zinc-600 bg-zinc-800 text-zinc-400'
               }`}
             >
-              <Shield className="w-3 h-3" />
+              <Shield className="w-3.5 h-3.5" />
               {frame.useProxy ? 'Proxy' : 'Directo'}
             </button>
 
@@ -975,9 +1171,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 type="button"
                 title="Duplicar frame en otra resolución"
                 onClick={() => setShowDupMenu((v) => !v)}
-                className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white"
               >
-                <CopyPlus className="w-3.5 h-3.5" />
+                <CopyPlus className="w-4 h-4" />
               </button>
               {showDupMenu && (
                 <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1 z-50">
@@ -1006,11 +1202,64 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
             <button
               type="button"
+              title={
+                isMainFullPage
+                  ? 'Restaurar altura anterior'
+                  : 'Ver página cargada completa (expandir altura)'
+              }
+              onClick={() => handleToggleFullPage('main')}
+              className={`p-1.5 rounded-md hover:bg-white/10 cursor-pointer ${
+                isMainFullPage
+                  ? 'text-blue-400 bg-blue-500/15'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {isMainFullPage ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                title="Exportar vista Desktop como PNG"
+                disabled={exportingPng !== null}
+                onClick={() => setShowExportMenu((v) => (v === 'main' ? null : 'main'))}
+                className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer ${
+                  exportingPng === 'main' ? 'opacity-50 animate-pulse' : ''
+                }`}
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+              {showExportMenu === 'main' && (
+                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
+                  <button
+                    type="button"
+                    onClick={() => handleExportPng('main', false)}
+                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    Vista actual (PNG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportPng('main', true)}
+                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-blue-300 hover:bg-blue-500/15 cursor-pointer font-medium"
+                  >
+                    Página completa (PNG)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
               title="Eliminar frame"
               onClick={() => onDeleteFrame(frame.id)}
-              className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
+              className="p-1.5 rounded-md hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -1020,7 +1269,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           <div
             onPointerDown={handleHeaderPointerDown}
             style={{ width: mobileW }}
-            className={`flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-xs transition-colors shrink-0 ${
+            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition-colors shrink-0 ${
               tool === 'hand' ? 'cursor-grab' : 'cursor-move'
             } ${
               isSelected
@@ -1028,11 +1277,54 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
             }`}
           >
-            <div className="flex items-center gap-1 shrink-0">
-              <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-[11px] text-zinc-400">
-                {mobileW}×{mobileH}
-              </span>
+            <div
+              className="relative flex items-center gap-1.5 shrink-0"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <Smartphone className="w-4 h-4 text-emerald-400" />
+              <button
+                type="button"
+                onClick={() => setShowMobileSizeMenu((v) => !v)}
+                title="Cambiar tamaño de vista Mobile"
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-black/30 hover:bg-white/10 border border-white/10 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <span>
+                  {mobileW}×{mobileH}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+              </button>
+              {showMobileSizeMenu && (
+                <div className="absolute left-0 top-7 w-40 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
+                  {mobileQuickSizes.map((opt) => {
+                    const isCurrent =
+                      mobileW === opt.width && mobileH === opt.height;
+                    return (
+                      <button
+                        key={`${opt.label}-${opt.width}`}
+                        type="button"
+                        onClick={() => {
+                          onUpdateFrame({
+                            ...frame,
+                            mobileWidth: opt.width,
+                            mobileHeight: opt.height,
+                          });
+                          setShowMobileSizeMenu(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer ${
+                          isCurrent
+                            ? 'bg-emerald-600/20 text-emerald-300 font-medium'
+                            : 'text-zinc-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="font-mono text-zinc-400">
+                          {opt.width}×{opt.height}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div
@@ -1049,9 +1341,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                     // ignore
                   }
                 }}
-                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
               >
-                <ArrowLeft className="w-3 h-3" />
+                <ArrowLeft className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
@@ -1063,17 +1355,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                     // ignore
                   }
                 }}
-                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
               >
-                <ArrowRight className="w-3 h-3" />
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 title="Recargar Mobile"
                 onClick={() => setMobileReloadKey((k) => k + 1)}
-                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
               >
-                <RotateCw className="w-3 h-3" />
+                <RotateCw className="w-3.5 h-3.5" />
               </button>
               <form
                 onSubmit={(e) => {
@@ -1092,9 +1384,66 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   value={mobileUrlInput}
                   onChange={(e) => setMobileUrlInput(e.target.value)}
                   placeholder="https://..."
-                  className="w-full bg-black/35 border border-white/10 rounded px-1.5 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                  className="w-full bg-black/35 border border-white/10 rounded-md px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
                 />
               </form>
+            </div>
+
+            <button
+              type="button"
+              title={
+                isMobileFullPage
+                  ? 'Restaurar altura Mobile anterior'
+                  : 'Ver página Mobile completa (expandir altura)'
+              }
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => handleToggleFullPage('mobile')}
+              className={`p-1.5 rounded-md hover:bg-white/10 cursor-pointer shrink-0 ${
+                isMobileFullPage
+                  ? 'text-emerald-400 bg-emerald-500/15'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {isMobileFullPage ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <div
+              className="relative shrink-0"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                title="Exportar vista Mobile como PNG"
+                disabled={exportingPng !== null}
+                onClick={() => setShowExportMenu((v) => (v === 'mobile' ? null : 'mobile'))}
+                className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer ${
+                  exportingPng === 'mobile' ? 'opacity-50 animate-pulse' : ''
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5" />
+              </button>
+              {showExportMenu === 'mobile' && (
+                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
+                  <button
+                    type="button"
+                    onClick={() => handleExportPng('mobile', false)}
+                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    Vista actual (PNG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportPng('mobile', true)}
+                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-emerald-300 hover:bg-emerald-500/15 cursor-pointer font-medium"
+                  >
+                    Página completa (PNG)
+                  </button>
+                </div>
+              )}
             </div>
 
             <button
@@ -1102,9 +1451,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               title="Ocultar vista Mobile"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onUpdateFrame({ ...frame, hasMobile: false })}
-              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer shrink-0"
+              className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}

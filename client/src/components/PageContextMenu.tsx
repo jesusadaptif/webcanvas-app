@@ -3,7 +3,6 @@ import {
   CopyPlus,
   ExternalLink,
   MessageSquare,
-  MousePointerClick,
   RotateCw,
   Shield,
   Smartphone,
@@ -16,7 +15,6 @@ interface PageContextMenuProps {
   x: number;
   y: number;
   onClose: () => void;
-  onInteract: () => void;
   onComment: () => void;
   onReload: () => void;
   onToggleMobile: () => void;
@@ -30,7 +28,6 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
   x,
   y,
   onClose,
-  onInteract,
   onComment,
   onReload,
   onToggleMobile,
@@ -67,15 +64,6 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
         {frame.title}
       </div>
 
-      <MenuItem
-        icon={<MousePointerClick className="w-3.5 h-3.5 text-blue-400" />}
-        label="Interactuar con la web"
-        shortcut="I"
-        onClick={() => {
-          onInteract();
-          onClose();
-        }}
-      />
       <MenuItem
         icon={<MessageSquare className="w-3.5 h-3.5 text-blue-400" />}
         label="Agregar comentario aquí"

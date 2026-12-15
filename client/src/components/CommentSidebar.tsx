@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AtSign, CheckCircle2, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
+import { AtSign, CheckCircle2, Eye, EyeOff, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
 import type { CommentThread, WebFrame } from '../types';
 
 interface CommentSidebarProps {
@@ -7,6 +7,8 @@ interface CommentSidebarProps {
   frames: WebFrame[];
   activeCommentId: string | null;
   currentUserName: string;
+  canvasCommentsMode: 'all' | 'open' | 'hidden';
+  onCycleCanvasCommentsMode: () => void;
   onSelectComment: (comment: CommentThread) => void;
   onToggleResolve: (commentId: string) => void;
   onDeleteComment: (commentId: string) => void;
@@ -26,12 +28,14 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   frames,
   activeCommentId,
   currentUserName,
+  canvasCommentsMode,
+  onCycleCanvasCommentsMode,
   onSelectComment,
   onToggleResolve,
   onDeleteComment,
   onCollapse,
 }) => {
-  const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+  const [filter, setFilter] = useState<'all' | 'open' | 'resolved'>('open');
   const [authorFilter, setAuthorFilter] = useState<string>('all');
   const [onlyMyMentions, setOnlyMyMentions] = useState(false);
 
@@ -41,7 +45,8 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   ).length;
 
   const filtered = comments.filter((c) => {
-    const matchesStatus = filter === 'open' ? !c.resolved : c.resolved;
+    const matchesStatus =
+      filter === 'all' ? true : filter === 'open' ? !c.resolved : c.resolved;
     const matchesAuthor = authorFilter === 'all' || c.author === authorFilter;
     const matchesMention = !onlyMyMentions || commentMentionsUser(c, currentUserName);
     return matchesStatus && matchesAuthor && matchesMention;
@@ -62,23 +67,50 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           </h2>
           <span className="text-[11px] text-zinc-400">{comments.length}</span>
         </div>
-        <button
-          type="button"
-          onClick={onCollapse}
-          title="Contraer panel de comentarios"
-          className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-        >
-          <PanelRightClose className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onCycleCanvasCommentsMode}
+            title="Visibilidad de pines en el canvas (Todos / Solo abiertos / Ocultos)"
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
+              canvasCommentsMode === 'all'
+                ? 'bg-[#1e1e1e] border-white/10 text-zinc-300 hover:text-white'
+                : canvasCommentsMode === 'open'
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  : 'bg-zinc-700/40 border-white/15 text-zinc-400'
+            }`}
+          >
+            {canvasCommentsMode === 'hidden' ? (
+              <EyeOff className="w-3 h-3" />
+            ) : (
+              <Eye className="w-3 h-3" />
+            )}
+            <span>
+              {canvasCommentsMode === 'all'
+                ? 'Todos'
+                : canvasCommentsMode === 'open'
+                  ? 'Sin resueltos'
+                  : 'Ocultos'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="Contraer panel de comentarios"
+            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+          >
+            <PanelRightClose className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Filter tabs + Author filter */}
       <div className="p-2 border-b border-white/10 bg-[#1e1e1e]/50 space-y-2">
-        <div className="grid grid-cols-2 gap-1">
+        <div className="grid grid-cols-3 gap-1">
           <button
             type="button"
             onClick={() => setFilter('open')}
-            className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+            className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
               filter === 'open'
                 ? 'bg-[#333] text-white'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -89,13 +121,24 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           <button
             type="button"
             onClick={() => setFilter('resolved')}
-            className={`py-1.5 rounded-md text-xs font-medium transition-colors ${
+            className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
               filter === 'resolved'
                 ? 'bg-[#333] text-white'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             Resueltos ({comments.filter((c) => c.resolved).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              filter === 'all'
+                ? 'bg-[#333] text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Todos ({comments.length})
           </button>
         </div>
 

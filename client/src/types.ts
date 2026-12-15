@@ -1,6 +1,6 @@
 export type ViewportPreset = 'desktop' | 'tablet' | 'mobile' | 'custom';
 
-export type CanvasTool = 'select' | 'hand' | 'comment' | 'interact';
+export type CanvasTool = 'select' | 'hand' | 'comment';
 
 export interface WebFrame {
   id: string;
@@ -16,6 +16,9 @@ export interface WebFrame {
   mobileWidth?: number;
   mobileHeight?: number;
   mobileUrl?: string;
+  prevHeight?: number;
+  prevPreset?: ViewportPreset;
+  prevMobileHeight?: number;
 }
 
 export interface CommentReply {
