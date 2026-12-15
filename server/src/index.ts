@@ -115,6 +115,129 @@ app.get('/api/projects/:id', (req, res) => {
   res.json(project);
 });
 
+app.post('/api/projects/:id', (req, res) => {
+  const project = getOrCreateProject(req.params.id);
+  const body = req.body as {
+    op?: string;
+    name?: string;
+    frame?: ProjectData['frames'][number];
+    frameId?: string;
+    comment?: ProjectData['comments'][number];
+    commentId?: string;
+    reply?: ProjectData['comments'][number]['replies'][number];
+    resolved?: boolean;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    scrollX?: number;
+    scrollY?: number;
+    tag?: 'bug' | 'design' | 'copy' | 'ready' | null;
+  };
+
+  switch (body.op) {
+    case 'project:rename':
+      if (typeof body.name === 'string' && body.name.trim()) project.name = body.name.trim();
+      break;
+    case 'frame:add':
+      if (body.frame && !project.frames.some((f) => f.id === body.frame!.id)) {
+        project.frames.push(body.frame);
+      }
+      break;
+    case 'frame:update':
+      if (body.frame) {
+        project.frames = project.frames.map((f) => (f.id === body.frame!.id ? body.frame! : f));
+      }
+      break;
+    case 'frame:delete':
+      if (body.frameId) {
+        project.frames = project.frames.filter((f) => f.id !== body.frameId);
+        project.comments = project.comments.filter((c) => c.frameId !== body.frameId);
+      }
+      break;
+    case 'comment:add':
+      if (body.comment && !project.comments.some((c) => c.id === body.comment!.id)) {
+        project.comments.push(body.comment);
+      }
+      break;
+    case 'comment:reply':
+      if (body.commentId && body.reply) {
+        const target = project.comments.find((c) => c.id === body.commentId);
+        if (target && !target.replies.some((r) => r.id === body.reply!.id)) {
+          target.replies.push(body.reply);
+        }
+      }
+      break;
+    case 'comment:resolve':
+      if (body.commentId && typeof body.resolved === 'boolean') {
+        const target = project.comments.find((c) => c.id === body.commentId);
+        if (target) target.resolved = body.resolved;
+      }
+      break;
+    case 'comment:update':
+      if (body.commentId) {
+        const target = project.comments.find((c) => c.id === body.commentId);
+        if (target) {
+          if (typeof body.x === 'number') target.x = body.x;
+          if (typeof body.y === 'number') target.y = body.y;
+          if (typeof body.width === 'number') target.width = body.width;
+          if (typeof body.height === 'number') target.height = body.height;
+          if (typeof body.scrollX === 'number') target.scrollX = body.scrollX;
+          if (typeof body.scrollY === 'number') target.scrollY = body.scrollY;
+          if ('tag' in body) target.tag = body.tag || undefined;
+        }
+      }
+      break;
+    case 'comment:delete':
+      if (body.commentId) {
+        project.comments = project.comments.filter((c) => c.id !== body.commentId);
+      }
+      break;
+  }
+
+  project.updatedAt = new Date().toISOString();
+  saveProjects(projects);
+  res.json(project);
+});
+
+const localHttpPresence: Record<
+  string,
+  Record<string, { clientId: string; name: string; color: string; x?: number; y?: number; lastSeen: number }>
+> = {};
+
+app.post('/api/projects/:id/sync', (req, res) => {
+  const project = getOrCreateProject(req.params.id);
+  const body = req.body as {
+    clientId?: string;
+    name?: string;
+    color?: string;
+    x?: number;
+    y?: number;
+    sinceUpdatedAt?: string;
+  };
+  const now = Date.now();
+  if (!localHttpPresence[req.params.id]) localHttpPresence[req.params.id] = {};
+  const map = localHttpPresence[req.params.id];
+  for (const [cid, p] of Object.entries(map)) {
+    if (now - p.lastSeen > 12000) delete map[cid];
+  }
+  const cid = body.clientId || 'anon';
+  const prev = map[cid];
+  map[cid] = {
+    clientId: cid,
+    name: (body.name || 'Invitado').slice(0, 40),
+    color: body.color || '#3b82f6',
+    x: typeof body.x === 'number' ? body.x : prev?.x,
+    y: typeof body.y === 'number' ? body.y : prev?.y,
+    lastSeen: now,
+  };
+  res.json({
+    peers: Object.values(map),
+    updatedAt: project.updatedAt,
+    project: body.sinceUpdatedAt && body.sinceUpdatedAt === project.updatedAt ? undefined : project,
+  });
+});
+
 app.put('/api/projects/:id', (req, res) => {
   const project = getOrCreateProject(req.params.id);
   const { name, frames, comments } = req.body as Partial<ProjectData>;
@@ -213,6 +336,8 @@ interface ClientMeta {
   ws: WebSocket;
   projectId: string;
   clientId: string;
+  name: string;
+  color: string;
 }
 
 const rooms = new Map<string, Set<ClientMeta>>();
@@ -231,15 +356,24 @@ function broadcastToRoom(projectId: string, payload: unknown, exceptWs?: WebSock
 function broadcastPresence(projectId: string): void {
   const room = rooms.get(projectId);
   const count = room ? room.size : 0;
-  broadcastToRoom(projectId, { type: 'presence:count', count });
+  const peers = room
+    ? Array.from(room).map((c) => ({
+        clientId: c.clientId,
+        name: c.name,
+        color: c.color,
+      }))
+    : [];
+  broadcastToRoom(projectId, { type: 'presence:count', count, peers });
 }
 
 wss.on('connection', (ws, req) => {
   const reqUrl = new URL(req.url || '/', 'http://localhost');
   const projectId = reqUrl.searchParams.get('projectId') || 'demo';
   const clientId = reqUrl.searchParams.get('clientId') || Math.random().toString(36).slice(2, 8);
+  const name = reqUrl.searchParams.get('name') || 'Invitado';
+  const color = reqUrl.searchParams.get('color') || '#3b82f6';
 
-  const meta: ClientMeta = { ws, projectId, clientId };
+  const meta: ClientMeta = { ws, projectId, clientId, name, color };
   if (!rooms.has(projectId)) {
     rooms.set(projectId, new Set());
   }
@@ -259,6 +393,8 @@ wss.on('connection', (ws, req) => {
 
       switch (msg.type) {
         case 'cursor:move': {
+          if (typeof msg.name === 'string' && msg.name) meta.name = msg.name;
+          if (typeof msg.color === 'string' && msg.color) meta.color = msg.color;
           broadcastToRoom(
             projectId,
             {

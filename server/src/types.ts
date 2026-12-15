@@ -40,6 +40,7 @@ export interface CommentThread {
   author: string;
   color: string;
   text: string;
+  tag?: 'bug' | 'design' | 'copy' | 'ready';
   resolved: boolean;
   createdAt: string;
   replies: CommentReply[];

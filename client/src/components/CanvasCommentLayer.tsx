@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, MessageSquare, Send, X } from 'lucide-react';
 import {
   MentionDropdown,
@@ -7,7 +7,12 @@ import {
   renderTextWithMentions,
   useDraftStorage,
 } from './MentionHelpers';
-import { getAuthorInitials, type CommentThread } from '../types';
+import {
+  COMMENT_TAGS,
+  getAuthorInitials,
+  type CommentTag,
+  type CommentThread,
+} from '../types';
 
 interface CanvasCommentLayerProps {
   comments: CommentThread[];
@@ -25,7 +30,7 @@ interface CanvasCommentLayerProps {
   onSelectComment: (commentId: string | null) => void;
   onUpdateComment: (comment: CommentThread) => void;
   onReassignComment: (comment: CommentThread, worldX: number, worldY: number) => void;
-  onSubmitDraftComment: (text: string) => void;
+  onSubmitDraftComment: (text: string, tag?: CommentTag) => void;
   onCancelDraft: () => void;
   onReplyComment: (commentId: string, text: string) => void;
   onToggleResolveComment: (commentId: string) => void;
@@ -52,6 +57,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
   const [replyText, setReplyText, clearReplyText] = useDraftStorage(
     `webcanvas_draft_reply_${activeCommentId || 'none'}`,
   );
+  const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
 
   const handleResizePointerDown = (
     comment: CommentThread,
@@ -296,6 +302,31 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-1 mb-2">
+                    {COMMENT_TAGS.map((t) => {
+                      const active = comment.tag === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateComment({
+                              ...comment,
+                              tag: active ? undefined : t.id,
+                            })
+                          }
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+                            active
+                              ? t.activeClass
+                              : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
                     {renderTextWithMentions(comment.text)}
                   </p>
@@ -376,8 +407,9 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!draftText.trim()) return;
-                onSubmitDraftComment(draftText.trim());
+                onSubmitDraftComment(draftText.trim(), draftTag);
                 clearDraftText();
+                setDraftTag(undefined);
               }}
               style={{ left: draftPin.width ? draftPin.width + 14 : 20 }}
               className="absolute top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
@@ -389,6 +421,25 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                   setDraftText(applyMentionSelection(draftText, name))
                 }
               />
+              <div className="flex flex-wrap items-center gap-1 mb-2">
+                {COMMENT_TAGS.map((t) => {
+                  const active = draftTag === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDraftTag(active ? undefined : t.id)}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? t.activeClass
+                          : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
               <textarea
                 autoFocus
                 rows={2}
@@ -397,11 +448,17 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                 placeholder="Escribe tu comentario... (usa @ para mencionar)"
                 className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    clearDraftText();
+                    setDraftTag(undefined);
+                    onCancelDraft();
+                  } else if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     if (draftText.trim()) {
-                      onSubmitDraftComment(draftText.trim());
+                      onSubmitDraftComment(draftText.trim(), draftTag);
                       clearDraftText();
+                      setDraftTag(undefined);
                     }
                   }
                 }}
@@ -411,6 +468,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                   type="button"
                   onClick={() => {
                     clearDraftText();
+                    setDraftTag(undefined);
                     onCancelDraft();
                   }}
                   className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10"

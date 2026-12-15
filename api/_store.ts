@@ -35,6 +35,7 @@ export interface CommentThread {
   author: string;
   color: string;
   text: string;
+  tag?: 'bug' | 'design' | 'copy' | 'ready';
   resolved: boolean;
   createdAt: string;
   replies: CommentReply[];
@@ -225,4 +226,215 @@ export async function listProjectsFromStore(): Promise<
       updatedAt: p.updatedAt,
     }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export interface PeerPresence {
+  clientId: string;
+  name: string;
+  color: string;
+  x?: number;
+  y?: number;
+  lastSeen: number;
+}
+
+const memoryPresence: Record<string, Record<string, PeerPresence>> = {};
+const PRESENCE_TTL_MS = 12000;
+
+export interface AtomicProjectOp {
+  op:
+    | 'project:rename'
+    | 'frame:add'
+    | 'frame:update'
+    | 'frame:delete'
+    | 'comment:add'
+    | 'comment:reply'
+    | 'comment:resolve'
+    | 'comment:update'
+    | 'comment:delete';
+  name?: string;
+  frame?: WebFrame;
+  frameId?: string;
+  comment?: CommentThread;
+  commentId?: string;
+  reply?: CommentReply;
+  resolved?: boolean;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  scrollX?: number;
+  scrollY?: number;
+  tag?: 'bug' | 'design' | 'copy' | 'ready' | null;
+}
+
+export async function applyAtomicProjectOp(
+  id: string,
+  payload: AtomicProjectOp,
+): Promise<ProjectData> {
+  const current = await getProjectFromStore(id);
+
+  switch (payload.op) {
+    case 'project:rename': {
+      if (typeof payload.name === 'string' && payload.name.trim()) {
+        current.name = payload.name.trim();
+      }
+      break;
+    }
+    case 'frame:add': {
+      if (payload.frame && !current.frames.some((f) => f.id === payload.frame!.id)) {
+        current.frames.push(payload.frame);
+      }
+      break;
+    }
+    case 'frame:update': {
+      if (payload.frame) {
+        current.frames = current.frames.map((f) =>
+          f.id === payload.frame!.id ? payload.frame! : f,
+        );
+      }
+      break;
+    }
+    case 'frame:delete': {
+      if (payload.frameId) {
+        current.frames = current.frames.filter((f) => f.id !== payload.frameId);
+        current.comments = current.comments.filter((c) => c.frameId !== payload.frameId);
+      }
+      break;
+    }
+    case 'comment:add': {
+      if (payload.comment && !current.comments.some((c) => c.id === payload.comment!.id)) {
+        current.comments.push(payload.comment);
+      }
+      break;
+    }
+    case 'comment:reply': {
+      if (payload.commentId && payload.reply) {
+        const target = current.comments.find((c) => c.id === payload.commentId);
+        if (target && !target.replies.some((r) => r.id === payload.reply!.id)) {
+          target.replies.push(payload.reply);
+        }
+      }
+      break;
+    }
+    case 'comment:resolve': {
+      if (payload.commentId && typeof payload.resolved === 'boolean') {
+        const target = current.comments.find((c) => c.id === payload.commentId);
+        if (target) target.resolved = payload.resolved;
+      }
+      break;
+    }
+    case 'comment:update': {
+      if (payload.commentId) {
+        const target = current.comments.find((c) => c.id === payload.commentId);
+        if (target) {
+          if (typeof payload.x === 'number') target.x = payload.x;
+          if (typeof payload.y === 'number') target.y = payload.y;
+          if (typeof payload.width === 'number') target.width = payload.width;
+          if (typeof payload.height === 'number') target.height = payload.height;
+          if (typeof payload.scrollX === 'number') target.scrollX = payload.scrollX;
+          if (typeof payload.scrollY === 'number') target.scrollY = payload.scrollY;
+          if ('tag' in payload) target.tag = payload.tag || undefined;
+        }
+      }
+      break;
+    }
+    case 'comment:delete': {
+      if (payload.commentId) {
+        current.comments = current.comments.filter((c) => c.id !== payload.commentId);
+      }
+      break;
+    }
+  }
+
+  current.updatedAt = new Date().toISOString();
+  await saveProjectToStore(current);
+  return current;
+}
+
+export async function syncProjectPresence(
+  projectId: string,
+  peer: { clientId: string; name: string; color: string; x?: number; y?: number },
+  sinceUpdatedAt?: string,
+): Promise<{
+  peers: PeerPresence[];
+  updatedAt: string;
+  project?: ProjectData;
+}> {
+  const now = Date.now();
+  const redis = getRedisConfig();
+  let peersMap: Record<string, PeerPresence> = {};
+
+  if (redis) {
+    const key = `wc_presence:${projectId}`;
+    try {
+      const getRes = await fetch(`${redis.url}/get/${encodeURIComponent(key)}`, {
+        headers: { Authorization: `Bearer ${redis.token}` },
+      });
+      if (getRes.ok) {
+        const json = (await getRes.json()) as { result?: string | null };
+        if (json.result) {
+          let parsed: unknown = JSON.parse(json.result);
+          if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+          if (parsed && typeof parsed === 'object') {
+            peersMap = parsed as Record<string, PeerPresence>;
+          }
+        }
+      }
+    } catch {
+      peersMap = memoryPresence[projectId] || {};
+    }
+
+    for (const [cid, p] of Object.entries(peersMap)) {
+      if (now - p.lastSeen > PRESENCE_TTL_MS) {
+        delete peersMap[cid];
+      }
+    }
+    const prev = peersMap[peer.clientId];
+    peersMap[peer.clientId] = {
+      clientId: peer.clientId,
+      name: peer.name,
+      color: peer.color,
+      x: typeof peer.x === 'number' ? peer.x : prev?.x,
+      y: typeof peer.y === 'number' ? peer.y : prev?.y,
+      lastSeen: now,
+    };
+
+    try {
+      await fetch(`${redis.url}/set/${encodeURIComponent(key)}?EX=30`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${redis.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(peersMap),
+      });
+    } catch {
+      // ignore
+    }
+  } else {
+    if (!memoryPresence[projectId]) memoryPresence[projectId] = {};
+    peersMap = memoryPresence[projectId];
+    for (const [cid, p] of Object.entries(peersMap)) {
+      if (now - p.lastSeen > PRESENCE_TTL_MS) {
+        delete peersMap[cid];
+      }
+    }
+    const prev = peersMap[peer.clientId];
+    peersMap[peer.clientId] = {
+      clientId: peer.clientId,
+      name: peer.name,
+      color: peer.color,
+      x: typeof peer.x === 'number' ? peer.x : prev?.x,
+      y: typeof peer.y === 'number' ? peer.y : prev?.y,
+      lastSeen: now,
+    };
+  }
+
+  const project = await getProjectFromStore(projectId);
+  const peers = Object.values(peersMap);
+  return {
+    peers,
+    updatedAt: project.updatedAt,
+    project: sinceUpdatedAt && sinceUpdatedAt === project.updatedAt ? undefined : project,
+  };
 }

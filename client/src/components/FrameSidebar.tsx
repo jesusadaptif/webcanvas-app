@@ -5,6 +5,7 @@ import {
   FolderPlus,
   Globe,
   Layers,
+  LayoutGrid,
   Monitor,
   PanelLeftClose,
   Pencil,
@@ -19,14 +20,17 @@ import type { CommentThread, ProjectSummary, ViewportPreset, WebFrame } from '..
 interface FrameSidebarProps {
   frames: WebFrame[];
   comments: CommentThread[];
-  selectedFrameId: string | null;
+  selectedFrameIds: string[];
   currentProjectId: string;
   projectsList: ProjectSummary[];
+  onSelectFrame: (frameId: string, additive?: boolean) => void;
   onFocusFrame: (frame: WebFrame) => void;
   onContextMenuFrame: (e: React.MouseEvent, frameId: string) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
   onOpenAddModal: () => void;
+  isGridArranged?: boolean;
+  onAutoArrangeGrid: () => void;
   onSwitchProject: (projectId: string) => void;
   onCreateNewProject: () => void;
   onRenameProject: (projectId: string, newName: string) => void;
@@ -38,14 +42,17 @@ interface FrameSidebarProps {
 export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   frames,
   comments,
-  selectedFrameId,
+  selectedFrameIds,
   currentProjectId,
   projectsList,
+  onSelectFrame,
   onFocusFrame,
   onContextMenuFrame,
   onDuplicateFrame,
   onDeleteFrame,
   onOpenAddModal,
+  isGridArranged,
+  onAutoArrangeGrid,
   onSwitchProject,
   onCreateNewProject,
   onRenameProject,
@@ -132,14 +139,34 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Vistas del proyecto
             </span>
-            <button
-              type="button"
-              onClick={onOpenAddModal}
-              title="Agregar nueva page web"
-              className="p-1 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              {frames.length > 1 && (
+                <button
+                  type="button"
+                  onClick={onAutoArrangeGrid}
+                  title={
+                    isGridArranged
+                      ? 'Restaurar posiciones anteriores'
+                      : 'Auto-ordenar páginas en cuadrícula'
+                  }
+                  className={`p-1 rounded-md hover:bg-white/10 cursor-pointer ${
+                    isGridArranged
+                      ? 'text-blue-400 bg-blue-500/15'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenAddModal}
+                title="Agregar nueva page web"
+                className="p-1 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
@@ -149,7 +176,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
               </p>
             ) : (
               frames.map((frame) => {
-                const isSelected = selectedFrameId === frame.id;
+                const isSelected = selectedFrameIds.includes(frame.id);
                 const openCommentsCount = comments.filter(
                   (c) => c.frameId === frame.id && !c.resolved,
                 ).length;
@@ -158,10 +185,20 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                 return (
                   <div
                     key={frame.id}
-                    onClick={() => onFocusFrame(frame)}
+                    onClick={(e) => {
+                      if (e.shiftKey) {
+                        onSelectFrame(frame.id, true);
+                      } else {
+                        onFocusFrame(frame);
+                      }
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      if (e.shiftKey) {
+                        onSelectFrame(frame.id, true);
+                        return;
+                      }
                       onContextMenuFrame(e, frame.id);
                     }}
                     className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors border ${

@@ -27,9 +27,11 @@ import {
   useDraftStorage,
 } from './MentionHelpers';
 import {
+  COMMENT_TAGS,
   VIEWPORT_PRESETS,
   getAuthorInitials,
   type CanvasTool,
+  type CommentTag,
   type CommentThread,
   type ViewportPreset,
   type WebFrame,
@@ -42,6 +44,7 @@ interface WebFrameCardProps {
   tool: CanvasTool;
   zoom: number;
   isSelected: boolean;
+  isMultiSelected?: boolean;
   activeCommentId: string | null;
   mentionSuggestions?: string[];
   draftPin: { frameId: string; x: number; y: number; width?: number; height?: number } | null;
@@ -53,7 +56,8 @@ interface WebFrameCardProps {
     scrollY: number;
     nonce: number;
   } | null;
-  onSelectFrame: (frameId: string) => void;
+  onSelectFrame: (frameId: string, additive?: boolean) => void;
+  onMoveSelectedFrames?: (dx: number, dy: number) => void;
   onContextMenuFrame: (
     pos: { clientX: number; clientY: number },
     frameId: string,
@@ -74,7 +78,7 @@ interface WebFrameCardProps {
     scrollX?: number,
     scrollY?: number,
   ) => void;
-  onSubmitDraftComment: (text: string) => void;
+  onSubmitDraftComment: (text: string, tag?: CommentTag) => void;
   onCancelDraft: () => void;
   onReplyComment: (commentId: string, text: string) => void;
   onToggleResolveComment: (commentId: string) => void;
@@ -90,12 +94,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   tool,
   zoom,
   isSelected,
+  isMultiSelected,
   activeCommentId,
   mentionSuggestions = [],
   draftPin,
   reloadToken = 0,
   scrollRequest,
   onSelectFrame,
+  onMoveSelectedFrames,
   onContextMenuFrame,
   onZoomAtPoint,
   onUpdateFrame,
@@ -128,6 +134,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const [exportingPng, setExportingPng] = useState<'main' | 'mobile' | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState<'main' | 'mobile' | null>(null);
+  const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [iframeNavCount, setIframeNavCount] = useState(0);
@@ -384,6 +391,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
             scrollY: Math.round(root?.scrollTop ?? win.scrollY ?? 0),
           };
         }
+        if (ev.shiftKey) {
+          onSelectFrame(frame.id, true);
+          return;
+        }
         onSelectFrame(frame.id);
         onContextMenuFrame({ clientX: absX, clientY: absY }, frame.id, localPos);
       });
@@ -595,21 +606,40 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const handleHeaderPointerDown = (e: React.PointerEvent) => {
     if (tool === 'hand') return;
     e.stopPropagation();
-    onSelectFrame(frame.id);
+    if (e.button !== 0) return;
+    if (e.shiftKey) {
+      onSelectFrame(frame.id, true);
+      return;
+    }
+    if (!isMultiSelected) {
+      onSelectFrame(frame.id);
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
     const origX = frame.x;
     const origY = frame.y;
+    let prevDx = 0;
+    let prevDy = 0;
 
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) / zoom;
       const dy = (ev.clientY - startY) / zoom;
-      onUpdateFrame({
-        ...frame,
-        x: Math.round(origX + dx),
-        y: Math.round(origY + dy),
-      });
+      if (isMultiSelected && onMoveSelectedFrames) {
+        const stepDx = Math.round(dx - prevDx);
+        const stepDy = Math.round(dy - prevDy);
+        if (stepDx !== 0 || stepDy !== 0) {
+          prevDx += stepDx;
+          prevDy += stepDy;
+          onMoveSelectedFrames(stepDx, stepDy);
+        }
+      } else {
+        onUpdateFrame({
+          ...frame,
+          x: Math.round(origX + dx),
+          y: Math.round(origY + dy),
+        });
+      }
     };
 
     const onUp = () => {
@@ -964,6 +994,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (e.shiftKey) {
+          onSelectFrame(frame.id, true);
+          return;
+        }
         onSelectFrame(frame.id);
         onContextMenuFrame(e, frame.id);
       }}
@@ -1462,7 +1496,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       {/* Unified Frame Viewport Container (encloses Desktop + optional Mobile) */}
       <div
         ref={frameContainerRef}
-        onPointerDown={() => onSelectFrame(frame.id)}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (e.button !== 0) return;
+          if (e.shiftKey) {
+            onSelectFrame(frame.id, true);
+            return;
+          }
+          if (!isMultiSelected) {
+            onSelectFrame(frame.id);
+          }
+        }}
         onWheel={(e) => {
           if (!e.ctrlKey && !e.metaKey && tool !== 'hand') {
             e.stopPropagation();
@@ -1733,6 +1777,31 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-1 mb-2">
+                    {COMMENT_TAGS.map((t) => {
+                      const active = comment.tag === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateComment({
+                              ...comment,
+                              tag: active ? undefined : t.id,
+                            })
+                          }
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+                            active
+                              ? t.activeClass
+                              : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
                     {renderTextWithMentions(comment.text)}
                   </p>
@@ -1820,8 +1889,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!draftText.trim()) return;
-                onSubmitDraftComment(draftText.trim());
+                onSubmitDraftComment(draftText.trim(), draftTag);
                 clearDraftText();
+                setDraftTag(undefined);
               }}
               style={{ left: draftPin.width ? draftPin.width + 14 : 20 }}
               className="absolute top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
@@ -1833,6 +1903,25 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   setDraftText(applyMentionSelection(draftText, name))
                 }
               />
+              <div className="flex flex-wrap items-center gap-1 mb-2">
+                {COMMENT_TAGS.map((t) => {
+                  const active = draftTag === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDraftTag(active ? undefined : t.id)}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? t.activeClass
+                          : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
               <textarea
                 autoFocus
                 rows={2}
@@ -1841,11 +1930,17 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 placeholder="Escribe tu comentario... (usa @ para mencionar)"
                 className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    clearDraftText();
+                    setDraftTag(undefined);
+                    onCancelDraft();
+                  } else if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     if (draftText.trim()) {
-                      onSubmitDraftComment(draftText.trim());
+                      onSubmitDraftComment(draftText.trim(), draftTag);
                       clearDraftText();
+                      setDraftTag(undefined);
                     }
                   }
                 }}
@@ -1855,6 +1950,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   type="button"
                   onClick={() => {
                     clearDraftText();
+                    setDraftTag(undefined);
                     onCancelDraft();
                   }}
                   className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10"

@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { AtSign, CheckCircle2, Eye, EyeOff, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
-import type { CommentThread, WebFrame } from '../types';
+import {
+  COMMENT_TAGS,
+  type CommentTag,
+  type CommentThread,
+  type WebFrame,
+} from '../types';
 
 interface CommentSidebarProps {
   comments: CommentThread[];
@@ -36,6 +41,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   onCollapse,
 }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'resolved'>('open');
+  const [tagFilter, setTagFilter] = useState<CommentTag | 'all'>('all');
   const [authorFilter, setAuthorFilter] = useState<string>('all');
   const [onlyMyMentions, setOnlyMyMentions] = useState(false);
 
@@ -47,9 +53,10 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   const filtered = comments.filter((c) => {
     const matchesStatus =
       filter === 'all' ? true : filter === 'open' ? !c.resolved : c.resolved;
+    const matchesTag = tagFilter === 'all' || c.tag === tagFilter;
     const matchesAuthor = authorFilter === 'all' || c.author === authorFilter;
     const matchesMention = !onlyMyMentions || commentMentionsUser(c, currentUserName);
-    return matchesStatus && matchesAuthor && matchesMention;
+    return matchesStatus && matchesTag && matchesAuthor && matchesMention;
   });
 
   const getFrameTitle = (frameId: string) =>
@@ -172,6 +179,37 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             </select>
           )}
         </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setTagFilter('all')}
+            className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+              tagFilter === 'all'
+                ? 'bg-white/15 border-white/30 text-white'
+                : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Todas
+          </button>
+          {COMMENT_TAGS.map((t) => {
+            const active = tagFilter === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTagFilter(active ? 'all' : t.id)}
+                className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
+                  active
+                    ? t.activeClass
+                    : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Comments list */}
@@ -187,6 +225,9 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
         ) : (
           filtered.map((comment) => {
             const isActive = activeCommentId === comment.id;
+            const tagMeta = comment.tag
+              ? COMMENT_TAGS.find((t) => t.id === comment.tag)
+              : undefined;
             return (
               <div
                 key={comment.id}
@@ -206,6 +247,13 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                     <span className="text-xs font-semibold text-zinc-200 truncate">
                       {comment.author}
                     </span>
+                    {tagMeta && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded border text-[9px] font-semibold shrink-0 ${tagMeta.badgeClass}`}
+                      >
+                        {tagMeta.label}
+                      </span>
+                    )}
                   </div>
                   <div
                     className="flex items-center gap-1 shrink-0"
@@ -221,14 +269,17 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      title="Eliminar comentario"
-                      onClick={() => onDeleteComment(comment.id)}
-                      className="p-1 rounded hover:bg-red-500/20 text-zinc-500 hover:text-red-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {comment.author.trim().toLowerCase() ===
+                      currentUserName.trim().toLowerCase() && (
+                      <button
+                        type="button"
+                        title="Eliminar comentario"
+                        onClick={() => onDeleteComment(comment.id)}
+                        className="p-1 rounded hover:bg-red-500/20 text-zinc-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

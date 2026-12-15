@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  applyAtomicProjectOp,
   deleteProjectFromStore,
   getProjectFromStore,
   saveProjectToStore,
+  type AtomicProjectOp,
   type ProjectData,
 } from '../_store.js';
 
@@ -31,6 +33,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(project));
+    return;
+  }
+
+  if (req.method === 'POST') {
+    const body = (await readJsonBody(req)) as unknown as AtomicProjectOp;
+    const updated = await applyAtomicProjectOp(id, body);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(updated));
     return;
   }
 

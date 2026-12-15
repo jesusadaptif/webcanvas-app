@@ -29,6 +29,40 @@ export interface CommentReply {
   createdAt: string;
 }
 
+export type CommentTag = 'bug' | 'design' | 'copy' | 'ready';
+
+export const COMMENT_TAGS: Array<{
+  id: CommentTag;
+  label: string;
+  badgeClass: string;
+  activeClass: string;
+}> = [
+  {
+    id: 'bug',
+    label: 'Bug',
+    badgeClass: 'bg-red-500/20 text-red-300 border-red-500/40',
+    activeClass: 'bg-red-500 text-white border-red-400',
+  },
+  {
+    id: 'design',
+    label: 'Diseño',
+    badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
+    activeClass: 'bg-purple-500 text-white border-purple-400',
+  },
+  {
+    id: 'copy',
+    label: 'Copy',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    activeClass: 'bg-amber-500 text-black border-amber-400',
+  },
+  {
+    id: 'ready',
+    label: 'Listo',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+    activeClass: 'bg-emerald-500 text-white border-emerald-400',
+  },
+];
+
 export interface CommentThread {
   id: string;
   frameId: string;
@@ -42,6 +76,7 @@ export interface CommentThread {
   author: string;
   color: string;
   text: string;
+  tag?: CommentTag;
   resolved: boolean;
   createdAt: string;
   replies: CommentReply[];
