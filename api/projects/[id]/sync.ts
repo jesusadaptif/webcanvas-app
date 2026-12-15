@@ -7,6 +7,9 @@ interface SyncBody {
   color?: string;
   x?: number;
   y?: number;
+  viewX?: number;
+  viewY?: number;
+  zoom?: number;
   sinceUpdatedAt?: string;
 }
 
@@ -53,6 +56,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       color,
       x: typeof body.x === 'number' ? body.x : undefined,
       y: typeof body.y === 'number' ? body.y : undefined,
+      viewX: typeof body.viewX === 'number' ? body.viewX : undefined,
+      viewY: typeof body.viewY === 'number' ? body.viewY : undefined,
+      zoom: typeof body.zoom === 'number' ? body.zoom : undefined,
     },
     body.sinceUpdatedAt,
   );

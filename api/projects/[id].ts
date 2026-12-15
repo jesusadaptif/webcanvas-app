@@ -50,6 +50,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const body = await readJsonBody(req);
     if (typeof body.name === 'string') existing.name = body.name;
     if (Array.isArray(body.frames)) existing.frames = body.frames;
+    if (Array.isArray(body.groups)) existing.groups = body.groups;
     if (Array.isArray(body.comments)) existing.comments = body.comments;
     existing.updatedAt = new Date().toISOString();
     await saveProjectToStore(existing);

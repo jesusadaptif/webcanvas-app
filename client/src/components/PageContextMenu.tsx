@@ -2,9 +2,9 @@ import React, { useEffect } from 'react';
 import {
   CopyPlus,
   ExternalLink,
+  Layers,
   MessageSquare,
   RotateCw,
-  Shield,
   Smartphone,
   Trash2,
 } from 'lucide-react';
@@ -18,9 +18,12 @@ interface PageContextMenuProps {
   onComment: () => void;
   onReload: () => void;
   onToggleMobile: () => void;
-  onToggleProxy: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  groupName?: string;
+  onUngroup?: () => void;
+  canGroupCount?: number;
+  onGroupSelected?: () => void;
 }
 
 export const PageContextMenu: React.FC<PageContextMenuProps> = ({
@@ -31,9 +34,12 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
   onComment,
   onReload,
   onToggleMobile,
-  onToggleProxy,
   onDuplicate,
   onDelete,
+  groupName,
+  onUngroup,
+  canGroupCount,
+  onGroupSelected,
 }) => {
   useEffect(() => {
     const close = () => onClose();
@@ -49,9 +55,15 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
   }, [onClose]);
 
   const menuWidth = 230;
-  const menuHeight = 310;
-  const left = Math.min(x, window.innerWidth - menuWidth - 12);
-  const top = Math.min(y, window.innerHeight - menuHeight - 12);
+  const menuHeight = 330;
+  const left =
+    x + menuWidth + 4 <= window.innerWidth
+      ? x + 2
+      : Math.max(6, x - menuWidth - 2);
+  const top =
+    y + menuHeight + 4 <= window.innerHeight
+      ? y + 2
+      : Math.max(6, y - menuHeight - 2);
 
   return (
     <div
@@ -93,19 +105,53 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
         }}
       />
       <MenuItem
-        icon={<Shield className="w-3.5 h-3.5 text-zinc-400" />}
-        label={frame.useProxy ? 'Cambiar a modo Directo' : 'Cambiar a modo Proxy'}
-        onClick={() => {
-          onToggleProxy();
-          onClose();
-        }}
-      />
-      <MenuItem
         icon={<CopyPlus className="w-3.5 h-3.5 text-zinc-400" />}
         label="Duplicar página"
         onClick={() => {
           onDuplicate();
           onClose();
+        }}
+      />
+      <MenuItem
+        icon={
+          <Layers
+            className={`w-3.5 h-3.5 ${
+              onGroupSelected && canGroupCount && canGroupCount >= 2
+                ? 'text-blue-400'
+                : 'text-zinc-600'
+            }`}
+          />
+        }
+        label={
+          canGroupCount && canGroupCount >= 2
+            ? `Agrupar (${canGroupCount} páginas)`
+            : 'Agrupar'
+        }
+        shortcut="Ctrl+G"
+        disabled={!onGroupSelected || !canGroupCount || canGroupCount < 2}
+        onClick={() => {
+          if (onGroupSelected && canGroupCount && canGroupCount >= 2) {
+            onGroupSelected();
+            onClose();
+          }
+        }}
+      />
+      <MenuItem
+        icon={
+          <Layers
+            className={`w-3.5 h-3.5 ${
+              onUngroup ? 'text-amber-400' : 'text-zinc-600'
+            }`}
+          />
+        }
+        label={groupName ? `Desagrupar "${groupName}"` : 'Desagrupar'}
+        shortcut="Ctrl+⇧+G"
+        disabled={!onUngroup}
+        onClick={() => {
+          if (onUngroup) {
+            onUngroup();
+            onClose();
+          }
         }}
       />
       <MenuItem
@@ -138,6 +184,7 @@ interface MenuItemProps {
   label: string;
   shortcut?: string;
   danger?: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }
 
@@ -146,15 +193,19 @@ const MenuItem: React.FC<MenuItemProps> = ({
   label,
   shortcut,
   danger,
+  disabled,
   onClick,
 }) => (
   <button
     type="button"
+    disabled={disabled}
     onClick={onClick}
-    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
-      danger
-        ? 'text-red-400 hover:bg-red-500/15'
-        : 'text-zinc-200 hover:bg-white/10'
+    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+      disabled
+        ? 'opacity-40 cursor-not-allowed text-zinc-500'
+        : danger
+          ? 'hover:bg-red-500/15 text-red-400 cursor-pointer'
+          : 'hover:bg-white/10 text-zinc-200 cursor-pointer'
     }`}
   >
     <span className="flex items-center gap-2 min-w-0">

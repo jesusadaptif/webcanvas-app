@@ -122,6 +122,8 @@ app.post('/api/projects/:id', (req, res) => {
     name?: string;
     frame?: ProjectData['frames'][number];
     frameId?: string;
+    group?: NonNullable<ProjectData['groups']>[number];
+    groupId?: string;
     comment?: ProjectData['comments'][number];
     commentId?: string;
     reply?: ProjectData['comments'][number]['replies'][number];
@@ -193,6 +195,20 @@ app.post('/api/projects/:id', (req, res) => {
         project.comments = project.comments.filter((c) => c.id !== body.commentId);
       }
       break;
+    case 'group:upsert':
+      if (body.group) {
+        const groups = project.groups || [];
+        const exists = groups.some((g) => g.id === body.group!.id);
+        project.groups = exists
+          ? groups.map((g) => (g.id === body.group!.id ? body.group! : g))
+          : [...groups, body.group];
+      }
+      break;
+    case 'group:delete':
+      if (body.groupId) {
+        project.groups = (project.groups || []).filter((g) => g.id !== body.groupId);
+      }
+      break;
   }
 
   project.updatedAt = new Date().toISOString();
@@ -202,7 +218,20 @@ app.post('/api/projects/:id', (req, res) => {
 
 const localHttpPresence: Record<
   string,
-  Record<string, { clientId: string; name: string; color: string; x?: number; y?: number; lastSeen: number }>
+  Record<
+    string,
+    {
+      clientId: string;
+      name: string;
+      color: string;
+      x?: number;
+      y?: number;
+      viewX?: number;
+      viewY?: number;
+      zoom?: number;
+      lastSeen: number;
+    }
+  >
 > = {};
 
 app.post('/api/projects/:id/sync', (req, res) => {
@@ -213,6 +242,9 @@ app.post('/api/projects/:id/sync', (req, res) => {
     color?: string;
     x?: number;
     y?: number;
+    viewX?: number;
+    viewY?: number;
+    zoom?: number;
     sinceUpdatedAt?: string;
   };
   const now = Date.now();
@@ -229,6 +261,9 @@ app.post('/api/projects/:id/sync', (req, res) => {
     color: body.color || '#3b82f6',
     x: typeof body.x === 'number' ? body.x : prev?.x,
     y: typeof body.y === 'number' ? body.y : prev?.y,
+    viewX: typeof body.viewX === 'number' ? body.viewX : prev?.viewX,
+    viewY: typeof body.viewY === 'number' ? body.viewY : prev?.viewY,
+    zoom: typeof body.zoom === 'number' ? body.zoom : prev?.zoom,
     lastSeen: now,
   };
   res.json({
@@ -240,9 +275,10 @@ app.post('/api/projects/:id/sync', (req, res) => {
 
 app.put('/api/projects/:id', (req, res) => {
   const project = getOrCreateProject(req.params.id);
-  const { name, frames, comments } = req.body as Partial<ProjectData>;
+  const { name, frames, groups, comments } = req.body as Partial<ProjectData>;
   if (typeof name === 'string') project.name = name;
   if (Array.isArray(frames)) project.frames = frames;
+  if (Array.isArray(groups)) project.groups = groups;
   if (Array.isArray(comments)) project.comments = comments;
   project.updatedAt = new Date().toISOString();
   saveProjects(projects);
@@ -281,15 +317,36 @@ app.get('/api/proxy', async (req, res) => {
     return;
   }
 
+  const isCheck = req.query.check === '1';
+
   try {
-    const upstream = await fetch(parsedUrl.toString(), {
+    const fetchOpts: RequestInit = {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
       redirect: 'follow',
-    });
+      signal: AbortSignal.timeout(5000),
+    };
+
+    if (isCheck) {
+      let probe = await fetch(parsedUrl.toString(), { ...fetchOpts, method: 'HEAD' });
+      if (probe.status === 405 || probe.status === 501) {
+        probe = await fetch(parsedUrl.toString(), { ...fetchOpts, method: 'GET' });
+      }
+      const xfo = (probe.headers.get('x-frame-options') || '').trim();
+      const csp = probe.headers.get('content-security-policy') || '';
+      const faMatch = csp.match(/frame-ancestors\s+([^;]+)/i);
+      const faVal = faMatch ? faMatch[1].trim() : '';
+      const hasBlockingCsp =
+        Boolean(faVal) && !faVal.split(/\s+/).includes('*');
+      const needsProxy = Boolean(xfo) || hasBlockingCsp || !probe.ok;
+      res.json({ needsProxy });
+      return;
+    }
+
+    const upstream = await fetch(parsedUrl.toString(), fetchOpts);
 
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
     res.status(upstream.status);
@@ -313,6 +370,10 @@ app.get('/api/proxy', async (req, res) => {
     const arrayBuffer = await upstream.arrayBuffer();
     res.send(Buffer.from(arrayBuffer));
   } catch (err) {
+    if (isCheck) {
+      res.json({ needsProxy: true });
+      return;
+    }
     const message = err instanceof Error ? err.message : 'Unknown error';
     res.status(502).setHeader('Content-Type', 'text/html; charset=utf-8').send(`
       <!doctype html>
@@ -404,6 +465,22 @@ wss.on('connection', (ws, req) => {
               color: msg.color,
               x: msg.x,
               y: msg.y,
+            },
+            ws,
+          );
+          return;
+        }
+        case 'viewport:sync': {
+          broadcastToRoom(
+            projectId,
+            {
+              type: 'viewport:sync',
+              clientId,
+              name: msg.name,
+              color: msg.color,
+              viewX: msg.viewX,
+              viewY: msg.viewY,
+              zoom: msg.zoom,
             },
             ws,
           );

@@ -11,13 +11,14 @@ import {
   Smartphone,
   RotateCw,
   Trash2,
-  Shield,
   MessageSquare,
   Check,
   ChevronDown,
   Send,
   X,
   CopyPlus,
+  FoldHorizontal,
+  UnfoldHorizontal,
 } from 'lucide-react';
 import {
   MentionDropdown,
@@ -65,8 +66,11 @@ interface WebFrameCardProps {
   ) => void;
   onZoomAtPoint?: (clientX: number, clientY: number, deltaY: number) => void;
   onUpdateFrame: (frame: WebFrame) => void;
+  onFrameDragEnd?: (frame: WebFrame, origPos: { x: number; y: number }) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
+  canMergeViews?: boolean;
+  onToggleSeparateViews?: (frame: WebFrame) => void;
   onSelectComment: (commentId: string | null) => void;
   onCreateDraftPin: (
     frameId: string,
@@ -105,8 +109,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   onContextMenuFrame,
   onZoomAtPoint,
   onUpdateFrame,
+  onFrameDragEnd,
   onDuplicateFrame,
   onDeleteFrame,
+  canMergeViews = false,
+  onToggleSeparateViews,
   onSelectComment,
   onCreateDraftPin,
   onSubmitDraftComment,
@@ -135,6 +142,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState<'main' | 'mobile' | null>(null);
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
+  const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [iframeNavCount, setIframeNavCount] = useState(0);
@@ -153,6 +161,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const frameContainerRef = React.useRef<HTMLDivElement>(null);
   const mobileBoxRef = React.useRef<HTMLDivElement>(null);
   const wheelTimerRef = React.useRef<number | null>(null);
+  const zoomRef = React.useRef(zoom);
+  zoomRef.current = zoom;
   const initialLoadDoneRef = React.useRef(false);
   const mainScrollElRef = React.useRef<Element | null>(null);
   const mobileScrollElRef = React.useRef<Element | null>(null);
@@ -176,7 +186,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const canGoBack = historyIndex > 0 || iframeNavCount > 0;
   const canGoForward = historyIndex < history.length - 1;
 
-  const navigateToUrl = (targetUrl: string) => {
+  const navigateToUrl = async (targetUrl: string) => {
     let normalized = targetUrl.trim();
     if (!normalized) return;
     if (!/^https?:\/\//i.test(normalized)) {
@@ -190,7 +200,21 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       setHistoryIndex(next.length - 1);
       return next;
     });
-    onUpdateFrame({ ...frame, url: normalized });
+    let detectedUseProxy = frame.useProxy;
+    try {
+      const res = await fetch(
+        `/api/proxy?check=1&url=${encodeURIComponent(normalized)}`,
+      );
+      if (res.ok) {
+        const json = (await res.json()) as { needsProxy?: boolean };
+        if (typeof json.needsProxy === 'boolean') {
+          detectedUseProxy = json.needsProxy;
+        }
+      }
+    } catch {
+      // keep existing
+    }
+    onUpdateFrame({ ...frame, url: normalized, useProxy: detectedUseProxy });
     setReloadKey((k) => k + 1);
   };
 
@@ -366,8 +390,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       doc.addEventListener('contextmenu', (ev: MouseEvent) => {
         ev.preventDefault();
         const rect = iframe.getBoundingClientRect();
-        const absX = rect.left + ev.clientX * zoom;
-        const absY = rect.top + ev.clientY * zoom;
+        const curZoom = zoomRef.current || 1;
+        const absX = rect.left + ev.clientX * curZoom;
+        const absY = rect.top + ev.clientY * curZoom;
         let localPos:
           | {
               x: number;
@@ -379,8 +404,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           | undefined;
         if (frameContainerRef.current) {
           const cRect = frameContainerRef.current.getBoundingClientRect();
-          const lx = Math.round((absX - cRect.left) / zoom);
-          const ly = Math.round((absY - cRect.top) / zoom);
+          const lx = Math.round((absX - cRect.left) / curZoom);
+          const ly = Math.round((absY - cRect.top) / curZoom);
           const vp = isMain ? 'main' : 'mobile';
           const root = doc.scrollingElement || doc.documentElement || doc.body;
           localPos = {
@@ -395,7 +420,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           onSelectFrame(frame.id, true);
           return;
         }
-        onSelectFrame(frame.id);
         onContextMenuFrame({ clientX: absX, clientY: absY }, frame.id, localPos);
       });
 
@@ -603,7 +627,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     targetEl.addEventListener('pointercancel', cleanup);
   };
 
-  const handleHeaderPointerDown = (e: React.PointerEvent) => {
+  const handleHeaderPointerDown = (
+    e: React.PointerEvent,
+    selectOnlyOnClick = false,
+  ) => {
     if (tool === 'hand') return;
     e.stopPropagation();
     if (e.button !== 0) return;
@@ -611,7 +638,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       onSelectFrame(frame.id, true);
       return;
     }
-    if (!isMultiSelected) {
+    if (!selectOnlyOnClick && !isMultiSelected) {
       onSelectFrame(frame.id);
     }
 
@@ -621,23 +648,35 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     const origY = frame.y;
     let prevDx = 0;
     let prevDy = 0;
+    let latestX = origX;
+    let latestY = origY;
+    let didMove = false;
+    setIsDraggingFrame(true);
 
     const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / zoom;
-      const dy = (ev.clientY - startY) / zoom;
+      const rawDx = ev.clientX - startX;
+      const rawDy = ev.clientY - startY;
+      if (!didMove && Math.hypot(rawDx, rawDy) < 4) return;
+      didMove = true;
+      const dx = rawDx / zoom;
+      const dy = rawDy / zoom;
       if (isMultiSelected && onMoveSelectedFrames) {
         const stepDx = Math.round(dx - prevDx);
         const stepDy = Math.round(dy - prevDy);
         if (stepDx !== 0 || stepDy !== 0) {
           prevDx += stepDx;
           prevDy += stepDy;
+          latestX = Math.round(origX + prevDx);
+          latestY = Math.round(origY + prevDy);
           onMoveSelectedFrames(stepDx, stepDy);
         }
       } else {
+        latestX = Math.round(origX + dx);
+        latestY = Math.round(origY + dy);
         onUpdateFrame({
           ...frame,
-          x: Math.round(origX + dx),
-          y: Math.round(origY + dy),
+          x: latestX,
+          y: latestY,
         });
       }
     };
@@ -645,6 +684,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      setIsDraggingFrame(false);
+      if (!didMove && selectOnlyOnClick && !isMultiSelected) {
+        onSelectFrame(frame.id);
+        return;
+      }
+      if ((latestX !== origX || latestY !== origY) && !isMultiSelected) {
+        onFrameDragEnd?.({ ...frame, x: latestX, y: latestY }, { x: origX, y: origY });
+      }
     };
 
     window.addEventListener('pointermove', onMove);
@@ -809,8 +856,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     target: 'main' | 'mobile',
     e: React.WheelEvent<HTMLDivElement>,
   ) => {
-    // Allow canvas zoom (Ctrl/Cmd + wheel) and Hand pan
-    if (e.ctrlKey || e.metaKey || tool === 'hand') {
+    // Allow canvas pan/zoom when frame is not selected or in Hand/Zoom mode
+    if (!isSelected || e.ctrlKey || e.metaKey || tool === 'hand') {
       return;
     }
 
@@ -998,7 +1045,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           onSelectFrame(frame.id, true);
           return;
         }
-        onSelectFrame(frame.id);
         onContextMenuFrame(e, frame.id);
       }}
     >
@@ -1182,23 +1228,34 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               +Mobile
             </button>
 
-            <button
-              type="button"
-              title={
-                frame.useProxy
-                  ? 'Modo Proxy activo (evita bloqueos X-Frame-Options). Clic para Directo.'
-                  : 'Modo Directo activo. Clic para usar Proxy.'
-              }
-              onClick={() => onUpdateFrame({ ...frame, useProxy: !frame.useProxy })}
-              className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 border ${
-                frame.useProxy
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-zinc-600 bg-zinc-800 text-zinc-400'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              {frame.useProxy ? 'Proxy' : 'Directo'}
-            </button>
+            {(frame.hasMobile || canMergeViews) && onToggleSeparateViews && (
+              <button
+                type="button"
+                title={
+                  frame.hasMobile
+                    ? 'Separar vistas Desktop y Mobile de esta página'
+                    : 'Juntar vistas Desktop y Mobile de esta página'
+                }
+                onClick={() => onToggleSeparateViews(frame)}
+                className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 border cursor-pointer ${
+                  !frame.hasMobile
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    : 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                {frame.hasMobile ? (
+                  <>
+                    <UnfoldHorizontal className="w-3.5 h-3.5" />
+                    <span>Separar</span>
+                  </>
+                ) : (
+                  <>
+                    <FoldHorizontal className="w-3.5 h-3.5" />
+                    <span>Juntar</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <div className="relative">
               <button
@@ -1497,18 +1554,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       <div
         ref={frameContainerRef}
         onPointerDown={(e) => {
-          e.stopPropagation();
-          if (e.button !== 0) return;
-          if (e.shiftKey) {
-            onSelectFrame(frame.id, true);
-            return;
-          }
-          if (!isMultiSelected) {
-            onSelectFrame(frame.id);
+          if (tool === 'select') {
+            handleHeaderPointerDown(e, !isSelected);
+          } else {
+            e.stopPropagation();
           }
         }}
         onWheel={(e) => {
-          if (!e.ctrlKey && !e.metaKey && tool !== 'hand') {
+          if (isSelected && !e.ctrlKey && !e.metaKey && tool !== 'hand') {
             e.stopPropagation();
           }
         }}
@@ -1537,6 +1590,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               src={iframeSrc}
               title={frame.title}
               onLoad={() => handleIframeLoad(mainIframeRef.current)}
+              style={{ pointerEvents: isDraggingFrame ? 'none' : 'auto' }}
               className="w-full h-full border-0 bg-white"
               sandbox={
                 frame.useProxy
@@ -1544,14 +1598,18 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                   : undefined
               }
             />
-            {(tool === 'comment' || tool === 'hand') && (
+            {(tool === 'comment' || tool === 'hand' || !isSelected) && (
               <div
                 onClick={handleOverlayClick}
                 onPointerDown={handleCommentPointerDown}
                 onWheel={(e) => handleOverlayWheel('main', e)}
                 style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
                 className={`absolute inset-0 ${
-                  tool === 'comment' ? 'cursor-crosshair bg-blue-500/[0.03]' : 'cursor-grab'
+                  tool === 'comment'
+                    ? 'cursor-crosshair bg-blue-500/[0.03]'
+                    : tool === 'hand'
+                      ? 'cursor-grab'
+                      : 'cursor-grab active:cursor-grabbing'
                 }`}
               />
             )}
@@ -1570,6 +1628,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 src={mobileIframeSrc}
                 title={`${frame.title} (Mobile)`}
                 onLoad={() => handleIframeLoad(mobileIframeRef.current, false)}
+                style={{ pointerEvents: isDraggingFrame ? 'none' : 'auto' }}
                 className="w-full h-full border-0 bg-white"
                 sandbox={
                   frame.useProxy
@@ -1577,14 +1636,18 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                     : undefined
                 }
               />
-              {(tool === 'comment' || tool === 'hand') && (
+              {(tool === 'comment' || tool === 'hand' || !isSelected) && (
                 <div
                   onClick={handleOverlayClick}
                   onPointerDown={handleCommentPointerDown}
                   onWheel={(e) => handleOverlayWheel('mobile', e)}
                   style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
                   className={`absolute inset-0 ${
-                    tool === 'comment' ? 'cursor-crosshair bg-blue-500/[0.03]' : 'cursor-grab'
+                    tool === 'comment'
+                      ? 'cursor-crosshair bg-blue-500/[0.03]'
+                      : tool === 'hand'
+                        ? 'cursor-grab'
+                        : 'cursor-grab active:cursor-grabbing'
                   }`}
                 />
               )}

@@ -41,10 +41,18 @@ export interface CommentThread {
   replies: CommentReply[];
 }
 
+export interface WebFrameGroup {
+  id: string;
+  name: string;
+  frameIds: string[];
+  savedPositions?: Record<string, { x: number; y: number }>;
+}
+
 export interface ProjectData {
   id: string;
   name: string;
   frames: WebFrame[];
+  groups?: WebFrameGroup[];
   comments: CommentThread[];
   updatedAt: string;
 }
@@ -234,6 +242,9 @@ export interface PeerPresence {
   color: string;
   x?: number;
   y?: number;
+  viewX?: number;
+  viewY?: number;
+  zoom?: number;
   lastSeen: number;
 }
 
@@ -250,10 +261,14 @@ export interface AtomicProjectOp {
     | 'comment:reply'
     | 'comment:resolve'
     | 'comment:update'
-    | 'comment:delete';
+    | 'comment:delete'
+    | 'group:upsert'
+    | 'group:delete';
   name?: string;
   frame?: WebFrame;
   frameId?: string;
+  group?: WebFrameGroup;
+  groupId?: string;
   comment?: CommentThread;
   commentId?: string;
   reply?: CommentReply;
@@ -344,6 +359,22 @@ export async function applyAtomicProjectOp(
       }
       break;
     }
+    case 'group:upsert': {
+      if (payload.group) {
+        const groups = current.groups || [];
+        const exists = groups.some((g) => g.id === payload.group!.id);
+        current.groups = exists
+          ? groups.map((g) => (g.id === payload.group!.id ? payload.group! : g))
+          : [...groups, payload.group];
+      }
+      break;
+    }
+    case 'group:delete': {
+      if (payload.groupId) {
+        current.groups = (current.groups || []).filter((g) => g.id !== payload.groupId);
+      }
+      break;
+    }
   }
 
   current.updatedAt = new Date().toISOString();
@@ -353,7 +384,16 @@ export async function applyAtomicProjectOp(
 
 export async function syncProjectPresence(
   projectId: string,
-  peer: { clientId: string; name: string; color: string; x?: number; y?: number },
+  peer: {
+    clientId: string;
+    name: string;
+    color: string;
+    x?: number;
+    y?: number;
+    viewX?: number;
+    viewY?: number;
+    zoom?: number;
+  },
   sinceUpdatedAt?: string,
 ): Promise<{
   peers: PeerPresence[];
@@ -396,6 +436,9 @@ export async function syncProjectPresence(
       color: peer.color,
       x: typeof peer.x === 'number' ? peer.x : prev?.x,
       y: typeof peer.y === 'number' ? peer.y : prev?.y,
+      viewX: typeof peer.viewX === 'number' ? peer.viewX : prev?.viewX,
+      viewY: typeof peer.viewY === 'number' ? peer.viewY : prev?.viewY,
+      zoom: typeof peer.zoom === 'number' ? peer.zoom : prev?.zoom,
       lastSeen: now,
     };
 
@@ -426,6 +469,9 @@ export async function syncProjectPresence(
       color: peer.color,
       x: typeof peer.x === 'number' ? peer.x : prev?.x,
       y: typeof peer.y === 'number' ? peer.y : prev?.y,
+      viewX: typeof peer.viewX === 'number' ? peer.viewX : prev?.viewX,
+      viewY: typeof peer.viewY === 'number' ? peer.viewY : prev?.viewY,
+      zoom: typeof peer.zoom === 'number' ? peer.zoom : prev?.zoom,
       lastSeen: now,
     };
   }

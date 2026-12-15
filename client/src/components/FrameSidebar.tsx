@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   CopyPlus,
   FolderKanban,
   FolderPlus,
@@ -14,11 +16,19 @@ import {
   Smartphone,
   Tablet,
   Trash2,
+  X,
 } from 'lucide-react';
-import type { CommentThread, ProjectSummary, ViewportPreset, WebFrame } from '../types';
+import type {
+  CommentThread,
+  ProjectSummary,
+  ViewportPreset,
+  WebFrame,
+  WebFrameGroup,
+} from '../types';
 
 interface FrameSidebarProps {
   frames: WebFrame[];
+  groups?: WebFrameGroup[];
   comments: CommentThread[];
   selectedFrameIds: string[];
   currentProjectId: string;
@@ -28,6 +38,9 @@ interface FrameSidebarProps {
   onContextMenuFrame: (e: React.MouseEvent, frameId: string) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
+  onRenameGroup?: (groupId: string, name: string) => void;
+  onCommitRenameGroup?: (groupId: string) => void;
+  onUngroup?: (groupId: string) => void;
   onOpenAddModal: () => void;
   isGridArranged?: boolean;
   onAutoArrangeGrid: () => void;
@@ -41,6 +54,7 @@ interface FrameSidebarProps {
 
 export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   frames,
+  groups = [],
   comments,
   selectedFrameIds,
   currentProjectId,
@@ -50,6 +64,9 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   onContextMenuFrame,
   onDuplicateFrame,
   onDeleteFrame,
+  onRenameGroup,
+  onCommitRenameGroup,
+  onUngroup,
   onOpenAddModal,
   isGridArranged,
   onAutoArrangeGrid,
@@ -64,6 +81,8 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   const [projectSearch, setProjectSearch] = useState('');
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
 
   const getPresetIcon = (preset: ViewportPreset) => {
     switch (preset) {
@@ -175,79 +194,195 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                 No hay pages en este proyecto.
               </p>
             ) : (
-              frames.map((frame) => {
-                const isSelected = selectedFrameIds.includes(frame.id);
-                const openCommentsCount = comments.filter(
-                  (c) => c.frameId === frame.id && !c.resolved,
-                ).length;
-                const altPreset = getAlternatePreset(frame.preset);
+              (() => {
+                const groupedFrameIds = new Set<string>();
+                const activeGroups = groups
+                  .map((g) => {
+                    const members = frames.filter((f) => g.frameIds.includes(f.id));
+                    if (members.length >= 2) {
+                      members.forEach((m) => groupedFrameIds.add(m.id));
+                    }
+                    return { group: g, members };
+                  })
+                  .filter((entry) => entry.members.length >= 2);
 
-                return (
-                  <div
-                    key={frame.id}
-                    onClick={(e) => {
-                      if (e.shiftKey) {
-                        onSelectFrame(frame.id, true);
-                      } else {
-                        onFocusFrame(frame);
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (e.shiftKey) {
-                        onSelectFrame(frame.id, true);
-                        return;
-                      }
-                      onContextMenuFrame(e, frame.id);
-                    }}
-                    className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors border ${
-                      isSelected
-                        ? 'bg-blue-500/15 border-blue-500/50 text-white'
-                        : 'border-transparent hover:bg-white/5 text-zinc-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {getPresetIcon(frame.preset)}
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium truncate">{frame.title}</div>
-                        <div className="text-[10px] text-zinc-500 truncate">
-                          {frame.hasMobile
-                            ? `${frame.width}×${frame.height} + Mobile`
-                            : `${frame.width}×${frame.height}`}
+                const ungroupedFrames = frames.filter((f) => !groupedFrameIds.has(f.id));
+
+                const renderFrameRow = (frame: WebFrame, nested = false) => {
+                  const isSelected = selectedFrameIds.includes(frame.id);
+                  const openCommentsCount = comments.filter(
+                    (c) => c.frameId === frame.id && !c.resolved,
+                  ).length;
+                  const altPreset = getAlternatePreset(frame.preset);
+
+                  return (
+                    <div
+                      key={frame.id}
+                      onClick={(e) => {
+                        if (e.shiftKey) {
+                          onSelectFrame(frame.id, true);
+                        } else {
+                          onFocusFrame(frame);
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (e.shiftKey) {
+                          onSelectFrame(frame.id, true);
+                          return;
+                        }
+                        onContextMenuFrame(e, frame.id);
+                      }}
+                      className={`group flex items-center justify-between gap-2 ${
+                        nested ? 'px-2 py-1.5' : 'px-2.5 py-2'
+                      } rounded-lg cursor-pointer transition-colors border ${
+                        isSelected
+                          ? 'bg-blue-500/15 border-blue-500/50 text-white'
+                          : 'border-transparent hover:bg-white/5 text-zinc-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {getPresetIcon(frame.preset)}
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate">{frame.title}</div>
+                          <div className="text-[10px] text-zinc-500 truncate">
+                            {frame.hasMobile
+                              ? `${frame.width}×${frame.height} + Mobile`
+                              : `${frame.width}×${frame.height}`}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div
-                      className="flex items-center gap-1 shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {openCommentsCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-blue-600/30 text-blue-300 text-[10px] font-semibold">
-                          {openCommentsCount}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        title={`Duplicar en formato ${altPreset}`}
-                        onClick={() => onDuplicateFrame(frame, altPreset)}
-                        className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <CopyPlus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Eliminar frame"
-                        onClick={() => onDeleteFrame(frame.id)}
-                        className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        {openCommentsCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-blue-600/30 text-blue-300 text-[10px] font-semibold">
+                            {openCommentsCount}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          title={`Duplicar en formato ${altPreset}`}
+                          onClick={() => onDuplicateFrame(frame, altPreset)}
+                          className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <CopyPlus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar frame"
+                          onClick={() => onDeleteFrame(frame.id)}
+                          className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  );
+                };
+
+                return (
+                  <>
+                    {activeGroups.map(({ group, members }) => {
+                      const isCollapsed = Boolean(collapsedGroups[group.id]);
+                      const isEditing = editingGroupId === group.id;
+                      return (
+                        <div
+                          key={group.id}
+                          className="rounded-xl border border-blue-500/30 bg-blue-500/[0.04] overflow-hidden mb-1.5"
+                        >
+                          <div
+                            onClick={() =>
+                              setCollapsedGroups((prev) => ({
+                                ...prev,
+                                [group.id]: !prev[group.id],
+                              }))
+                            }
+                            className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-blue-500/10 hover:bg-blue-500/15 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              {isCollapsed ? (
+                                <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                              )}
+                              <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={group.name}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) =>
+                                    onRenameGroup?.(group.id, e.target.value)
+                                  }
+                                  onBlur={() => {
+                                    onCommitRenameGroup?.(group.id);
+                                    setEditingGroupId(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      onCommitRenameGroup?.(group.id);
+                                      setEditingGroupId(null);
+                                    }
+                                  }}
+                                  className="w-full bg-black/50 border border-blue-500 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                                />
+                              ) : (
+                                <span
+                                  onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingGroupId(group.id);
+                                  }}
+                                  className="text-xs font-semibold text-white truncate"
+                                  title="Doble clic para renombrar grupo"
+                                >
+                                  {group.name}
+                                </span>
+                              )}
+                              <span className="text-[10px] text-zinc-400 shrink-0">
+                                ({members.length})
+                              </span>
+                            </div>
+                            <div
+                              className="flex items-center gap-0.5 shrink-0"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                title="Renombrar grupo"
+                                onClick={() => setEditingGroupId(group.id)}
+                                className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              {onUngroup && (
+                                <button
+                                  type="button"
+                                  title="Desagrupar páginas"
+                                  onClick={() => onUngroup(group.id)}
+                                  className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-300 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {!isCollapsed && (
+                            <div className="p-1 pl-3 space-y-0.5 border-t border-blue-500/15">
+                              {members.map((m) => renderFrameRow(m, true))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {ungroupedFrames.map((f) => renderFrameRow(f, false))}
+                  </>
                 );
-              })
+              })()
             )}
           </div>
         </>

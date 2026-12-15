@@ -27,15 +27,38 @@ export default async function handler(
     return;
   }
 
+  const isCheck = reqUrl.searchParams.get('check') === '1';
+
   try {
-    const upstream = await fetch(parsedUrl.toString(), {
+    const fetchOpts: RequestInit = {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
       redirect: 'follow',
-    });
+      signal: AbortSignal.timeout(5000),
+    };
+
+    if (isCheck) {
+      let probe = await fetch(parsedUrl.toString(), { ...fetchOpts, method: 'HEAD' });
+      if (probe.status === 405 || probe.status === 501) {
+        probe = await fetch(parsedUrl.toString(), { ...fetchOpts, method: 'GET' });
+      }
+      const xfo = (probe.headers.get('x-frame-options') || '').trim();
+      const csp = probe.headers.get('content-security-policy') || '';
+      const faMatch = csp.match(/frame-ancestors\s+([^;]+)/i);
+      const faVal = faMatch ? faMatch[1].trim() : '';
+      const hasBlockingCsp =
+        Boolean(faVal) && !faVal.split(/\s+/).includes('*');
+      const needsProxy = Boolean(xfo) || hasBlockingCsp || !probe.ok;
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ needsProxy }));
+      return;
+    }
+
+    const upstream = await fetch(parsedUrl.toString(), fetchOpts);
 
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
     res.statusCode = upstream.status;
@@ -57,6 +80,12 @@ export default async function handler(
     const arrayBuffer = await upstream.arrayBuffer();
     res.end(Buffer.from(arrayBuffer));
   } catch (err) {
+    if (isCheck) {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ needsProxy: true }));
+      return;
+    }
     const message = err instanceof Error ? err.message : 'Unknown error';
     res.statusCode = 502;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');

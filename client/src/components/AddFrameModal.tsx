@@ -18,8 +18,8 @@ interface AddFrameModalProps {
 export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) => {
   const [url, setUrl] = useState('https://example.com');
   const [title, setTitle] = useState('');
-  const [preset, setPreset] = useState<Exclude<ViewportPreset, 'custom'>>('desktop');
-  const [useProxy, setUseProxy] = useState(true);
+  const [preset, setPreset] = useState<Exclude<ViewportPreset, 'custom'> >('desktop');
+  const [checkingProxy, setCheckingProxy] = useState(false);
   const [withMobile, setWithMobile] = useState<boolean>(() => {
     const saved = localStorage.getItem(CREATE_WITH_MOBILE_KEY);
     return saved === null ? true : saved === 'true';
@@ -30,8 +30,9 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
     localStorage.setItem(CREATE_WITH_MOBILE_KEY, String(checked));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checkingProxy) return;
     let normalized = url.trim();
     if (!normalized) return;
     if (!/^https?:\/\//i.test(normalized)) {
@@ -45,11 +46,30 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
         derivedTitle = 'Web Frame';
       }
     }
+
+    setCheckingProxy(true);
+    let detectedUseProxy = true;
+    try {
+      const res = await fetch(
+        `/api/proxy?check=1&url=${encodeURIComponent(normalized)}`,
+      );
+      if (res.ok) {
+        const json = (await res.json()) as { needsProxy?: boolean };
+        if (typeof json.needsProxy === 'boolean') {
+          detectedUseProxy = json.needsProxy;
+        }
+      }
+    } catch {
+      detectedUseProxy = true;
+    } finally {
+      setCheckingProxy(false);
+    }
+
     onAdd({
       title: derivedTitle,
       url: normalized,
       preset,
-      useProxy,
+      useProxy: detectedUseProxy,
       withMobile: preset !== 'mobile' && withMobile,
     });
   };
@@ -145,16 +165,6 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
             </label>
           )}
 
-          <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={useProxy}
-              onChange={(e) => setUseProxy(e.target.checked)}
-              className="rounded border-white/20 bg-black/40 text-blue-500"
-            />
-            <span>Usar Proxy integrado (recomendado para webs externas)</span>
-          </label>
-
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -165,9 +175,10 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white"
+              disabled={checkingProxy}
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white"
             >
-              Crear Page
+              {checkingProxy ? 'Analizando web...' : 'Crear Page'}
             </button>
           </div>
         </form>

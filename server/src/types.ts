@@ -62,6 +62,13 @@ export interface UserAccount {
   createdAt: string;
 }
 
+export interface WebFrameGroup {
+  id: string;
+  name: string;
+  frameIds: string[];
+  savedPositions?: Record<string, { x: number; y: number }>;
+}
+
 export interface ProjectData {
   id: string;
   name: string;
@@ -69,6 +76,7 @@ export interface ProjectData {
   memberIds?: string[];
   invitedEmails?: string[];
   frames: WebFrame[];
+  groups?: WebFrameGroup[];
   comments: CommentThread[];
   updatedAt: string;
 }
