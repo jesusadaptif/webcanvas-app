@@ -1830,11 +1830,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
                 </div>
               )}
 
-              {/* Thread Popover (to the right of the user's bubble icon, outside the region box) */}
+              {/* Thread Popover (same position as hover preview: right next to the user's bubble) */}
               {isActive && (
                 <div
-                  className="absolute -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
-                  style={{ left: hasRegion ? (comment.width || 0) + 14 : 22 }}
+                  className="absolute left-[22px] -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between mb-2">
