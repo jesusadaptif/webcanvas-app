@@ -274,7 +274,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left center',
                   }}
-                  className="hidden group-hover/pin:flex items-center gap-1.5 absolute left-5 -top-7 px-2.5 py-1.5 rounded-xl bg-[#252525]/95 border border-white/15 shadow-2xl text-xs whitespace-nowrap pointer-events-none z-40"
+                  className="hidden group-hover/pin:flex items-center gap-1.5 absolute left-[22px] -top-7 px-2.5 py-1.5 rounded-xl bg-[#252525]/95 border border-white/15 shadow-2xl text-xs whitespace-nowrap pointer-events-none z-40"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -296,8 +296,8 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
 
               {isActive && (
                 <div
-                  className="absolute top-0 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
-                  style={{ left: hasRegion ? (comment.width || 0) + 14 : 20 }}
+                  className="absolute -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  style={{ left: hasRegion ? (comment.width || 0) + 14 : 22 }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between mb-2">
@@ -441,8 +441,8 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                 clearDraftText();
                 setDraftTag(undefined);
               }}
-              style={{ left: draftPin.width ? draftPin.width + 14 : 20 }}
-              className="absolute top-0 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
+              style={{ left: draftPin.width ? draftPin.width + 14 : 22 }}
+              className="absolute -top-7 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
             >
               <MentionDropdown
                 query={getActiveMentionQuery(draftText)}
