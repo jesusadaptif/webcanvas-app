@@ -226,6 +226,8 @@ export default function App() {
   const peerViewportsRef = useRef<Record<string, { viewX: number; viewY: number; zoom: number }>>({});
   const followingPeerIdRef = useRef<string | null>(null);
   followingPeerIdRef.current = followingPeerId;
+  const activePeersCountRef = useRef<number>(1);
+  activePeersCountRef.current = presenceCount;
   const projectUpdatedAtRef = useRef<string | undefined>(undefined);
   const knownCommentStateRef = useRef<Map<string, number>>(new Map());
   const soundEnabledRef = useRef(soundEnabled);
@@ -526,25 +528,46 @@ export default function App() {
     [identity.clientId, applyFollowViewport],
   );
 
-  // Broadcast own viewport center + zoom (throttled) so followers stay in sync
+  // Broadcast own viewport center + zoom (16ms over WS, fast push over HTTP when peers are online)
   useEffect(() => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect || followingPeerId) return;
     const viewX = Math.round((rect.width / 2 - pan.x) / zoom);
     const viewY = Math.round((rect.height / 2 - pan.y) / zoom);
     latestViewportRef.current = { viewX, viewY, zoom };
+    const ws = wsRef.current;
+    const isWsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN);
+    const delay = isWsOpen ? 16 : 90;
     const timer = window.setTimeout(() => {
-      sendWs({
-        type: 'viewport:sync',
-        name: userNameRef.current,
-        color: userColor,
-        viewX,
-        viewY,
-        zoom,
-      });
-    }, 60);
+      if (isWsOpen) {
+        sendWs({
+          type: 'viewport:sync',
+          name: userNameRef.current,
+          color: userColor,
+          viewX,
+          viewY,
+          zoom,
+        });
+      } else if (activePeersCountRef.current > 1) {
+        fetch(`/api/projects/${encodeURIComponent(projectId)}/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clientId: identity.clientId,
+            name: userNameRef.current,
+            color: userColor,
+            x: latestCursorRef.current?.x,
+            y: latestCursorRef.current?.y,
+            viewX,
+            viewY,
+            zoom,
+            sinceUpdatedAt: projectUpdatedAtRef.current,
+          }),
+        }).catch(() => {});
+      }
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [pan, zoom, userColor, followingPeerId, sendWs]);
+  }, [pan, zoom, userColor, followingPeerId, sendWs, projectId, identity.clientId]);
 
   // Connect WebSocket for current projectId (with fast Redis/HTTP sync fallback for serverless Vercel)
   useEffect(() => {
@@ -602,9 +625,23 @@ export default function App() {
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
-    const pollTimer = window.setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) return;
-      if (document.visibilityState === 'hidden') return;
+    let pollTimer: number | null = null;
+    const scheduleNextSync = () => {
+      if (cancelled) return;
+      const delay = followingPeerIdRef.current
+        ? 220
+        : activePeersCountRef.current > 1
+          ? 350
+          : 1500;
+      pollTimer = window.setTimeout(runSync, delay);
+    };
+
+    const runSync = () => {
+      if (cancelled) return;
+      if (ws.readyState === WebSocket.OPEN || document.visibilityState === 'hidden') {
+        scheduleNextSync();
+        return;
+      }
       fetch(`/api/projects/${encodeURIComponent(projectId)}/sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -691,8 +728,13 @@ export default function App() {
             });
           }
         })
-        .catch(() => {});
-    }, 900);
+        .catch(() => {})
+        .finally(() => {
+          scheduleNextSync();
+        });
+    };
+
+    scheduleNextSync();
 
     ws.onmessage = (event) => {
       try {
@@ -803,7 +845,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      window.clearInterval(pollTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
       ws.close();
     };
   }, [projectId, identity.clientId]);
@@ -938,15 +980,26 @@ export default function App() {
     [],
   );
 
-  // Wheel pan & Ctrl+wheel zoom
+  // Prevent browser native zoom on Ctrl/Cmd + wheel globally and route to canvas zoom
+  useEffect(() => {
+    const onGlobalWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        setFollowingPeerId(null);
+        zoomAtPoint(e.clientX, e.clientY, e.deltaY);
+      }
+    };
+    window.addEventListener('wheel', onGlobalWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onGlobalWheel);
+  }, [zoomAtPoint]);
+
+  // Wheel pan (Ctrl+wheel zoom is handled by the non-passive global listener above)
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (followingPeerId) setFollowingPeerId(null);
     if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      zoomAtPoint(e.clientX, e.clientY, e.deltaY);
-    } else {
-      setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
+      return;
     }
+    setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2556,7 +2609,7 @@ export default function App() {
             {Object.values(cursors).map((c) => (
               <div
                 key={c.clientId}
-                className="pointer-events-none absolute z-50 transition-transform duration-75"
+                className="pointer-events-none absolute z-50 transition-all duration-150 ease-out"
                 style={{
                   left: c.x,
                   top: c.y,
