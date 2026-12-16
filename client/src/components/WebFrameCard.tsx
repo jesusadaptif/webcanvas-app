@@ -142,6 +142,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState<'main' | 'mobile' | null>(null);
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
+  const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -1709,7 +1710,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
           return (
             <React.Fragment key={comment.id}>
-              {hasRegion && !regionOutOfView && (
+              {hasRegion && !regionOutOfView && (isActive || hoveredCommentId === comment.id) && (
                 <div
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
@@ -1776,6 +1777,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
               {/* Pin bubble (draggable to move pin + region box) */}
               <button
                 type="button"
+                onMouseEnter={() => setHoveredCommentId(comment.id)}
+                onMouseLeave={() =>
+                  setHoveredCommentId((id) => (id === comment.id ? null : id))
+                }
                 onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
                 className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none shadow-lg border-2 text-xs font-bold transition-transform hover:scale-110 ${
                   comment.resolved ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'

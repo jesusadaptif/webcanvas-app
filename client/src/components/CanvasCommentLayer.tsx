@@ -58,6 +58,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
     `webcanvas_draft_reply_${activeCommentId || 'none'}`,
   );
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
+  const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
 
   const handleResizePointerDown = (
     comment: CommentThread,
@@ -189,7 +190,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
 
         return (
           <React.Fragment key={comment.id}>
-            {hasRegion && (
+            {hasRegion && (isActive || hoveredCommentId === comment.id) && (
               <div
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => handleMovePointerDown(comment, isActive, e)}
@@ -244,6 +245,10 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
             >
               <button
                 type="button"
+                onMouseEnter={() => setHoveredCommentId(comment.id)}
+                onMouseLeave={() =>
+                  setHoveredCommentId((id) => (id === comment.id ? null : id))
+                }
                 onPointerDown={(e) => handleMovePointerDown(comment, isActive, e)}
                 className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none shadow-lg border-2 text-xs font-bold transition-transform hover:scale-110 ${
                   comment.resolved ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
