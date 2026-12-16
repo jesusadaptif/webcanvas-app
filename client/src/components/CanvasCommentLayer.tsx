@@ -237,7 +237,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
             )}
 
             <div
-              className="absolute z-20"
+              className="group/pin absolute z-20"
               style={{ left: comment.x, top: comment.y }}
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
@@ -253,7 +253,6 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                     : 'border-white text-white'
                 }`}
                 style={{ backgroundColor: comment.resolved ? undefined : comment.color }}
-                title={`${comment.author} · ${new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: ${comment.text}`}
               >
                 {comment.resolved ? (
                   <Check className="w-3.5 h-3.5" />
@@ -263,6 +262,32 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
                   </span>
                 )}
               </button>
+
+              {!isActive && (
+                <div
+                  style={{
+                    transform: `scale(${1 / zoom})`,
+                    transformOrigin: 'left center',
+                  }}
+                  className="hidden group-hover/pin:flex items-center gap-1.5 absolute left-5 -top-7 px-2.5 py-1.5 rounded-xl bg-[#252525]/95 border border-white/15 shadow-2xl text-xs whitespace-nowrap pointer-events-none z-40"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: comment.color }}
+                  />
+                  <span className="font-semibold text-white shrink-0">
+                    {comment.author}:
+                  </span>
+                  <span className="text-zinc-200 truncate max-w-[220px]">
+                    {comment.text}
+                  </span>
+                  {comment.replies.length > 0 && (
+                    <span className="text-[10px] text-zinc-400 shrink-0">
+                      (+{comment.replies.length})
+                    </span>
+                  )}
+                </div>
+              )}
 
               {isActive && (
                 <div
