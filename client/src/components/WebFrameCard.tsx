@@ -92,7 +92,7 @@ interface WebFrameCardProps {
   onRedo?: () => void;
 }
 
-export const WebFrameCard: React.FC<WebFrameCardProps> = ({
+export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   frame,
   comments,
   tool,
@@ -286,8 +286,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     }
   }, [scrollRequest, frame.id]);
 
+  const containerPad = frame.hasMobile ? 40 : 0;
+
   const detectViewport = (localX: number): 'main' | 'mobile' => {
-    if (frame.hasMobile && localX >= frame.width + 6) return 'mobile';
+    if (frame.hasMobile && localX >= frame.width + containerPad * 2) return 'mobile';
     return 'main';
   };
 
@@ -308,8 +310,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
 
   const mobileW = frame.mobileWidth || 390;
   const mobileH = frame.mobileHeight || 844;
-  const totalWidth = frame.hasMobile ? frame.width + mobileW + 12 : frame.width;
-  const totalHeight = frame.hasMobile ? Math.max(frame.height, mobileH) + 12 : frame.height;
+  const totalWidth = frame.hasMobile ? frame.width + mobileW + containerPad * 3 : frame.width;
+  const totalHeight = frame.hasMobile ? Math.max(frame.height, mobileH) + containerPad * 2 : frame.height;
 
   const syncInternalUrl = (newUrl: string) => {
     if (!newUrl || newUrl.includes('/api/proxy')) return;
@@ -923,7 +925,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
     const targetIframe = isMobileVp ? mobileIframeRef.current : mainIframeRef.current;
     const w = isMobileVp ? mobileW : frame.width;
     const h = isMobileVp ? mobileH : frame.height;
-    const vpLeft = isMobileVp ? 3 + frame.width : 3;
+    const vpLeft = isMobileVp ? containerPad * 2 + frame.width : containerPad;
     const scroll = isMobileVp ? mobileScroll : mainScroll;
     const vpComments = comments.filter((c) => (c.viewport || 'main') === viewport);
     const safeTitle = (frame.title || 'webcanvas')
@@ -936,7 +938,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       width: w,
       height: h,
       vpLeft,
-      vpTop: 3,
+      vpTop: containerPad,
       scroll,
       comments: vpComments,
       fileName: `${safeTitle || 'pagina'}-${isMobileVp ? 'mobile' : 'desktop'}${fullPage ? '-completa' : ''}.png`,
@@ -1055,12 +1057,20 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           {exportNotice}
         </div>
       )}
-      <div className="flex items-start gap-2 mb-2" style={{ width: totalWidth }}>
+      <div
+        className="flex items-start mb-2"
+        style={{
+          width: totalWidth,
+          paddingLeft: containerPad,
+          paddingRight: containerPad,
+          gap: frame.hasMobile ? containerPad : 0,
+        }}
+      >
         {/* Main / Desktop Top Bar */}
         <div
           onPointerDown={handleHeaderPointerDown}
-          style={{ width: frame.hasMobile ? frame.width + 6 : totalWidth }}
-          className={`flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border text-sm transition-colors shrink-0 ${
+          style={{ width: frame.width }}
+          className={`flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border text-sm transition-all duration-150 shrink-0 ${
             tool === 'hand' ? 'cursor-grab' : 'cursor-move'
           } ${
             isSelected
@@ -1569,8 +1579,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
         onPointerLeave={() => {
           if (wheelPassThrough) setWheelPassThrough(false);
         }}
-        className={`relative rounded-xl overflow-visible shadow-2xl transition-shadow ${
-          frame.hasMobile ? 'bg-[#18181b] p-1.5' : 'bg-white'
+        className={`relative rounded-xl overflow-visible shadow-2xl transition-all duration-150 ${
+          frame.hasMobile ? 'bg-[#18181b] p-[40px]' : 'bg-white'
         } ${
           isSelected ? 'ring-2 ring-blue-500' : 'ring-1 ring-white/20'
         }`}
@@ -1579,7 +1589,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           height: totalHeight,
         }}
       >
-        <div className="flex items-start gap-0 w-full h-full">
+        <div className={`flex items-start w-full h-full ${frame.hasMobile ? 'gap-[40px]' : 'gap-0'}`}>
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
             className="relative bg-white rounded-lg overflow-hidden shrink-0"
@@ -1677,8 +1687,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
           const visualX = comment.x - (curSc.x - (comment.scrollX || 0));
           const visualY = comment.y - (curSc.y - (comment.scrollY || 0));
 
-          const pad = frame.hasMobile ? 6 : 0;
-          const vpLeft = vp === 'mobile' ? pad + frame.width : pad;
+          const pad = containerPad;
+          const vpLeft = vp === 'mobile' ? pad * 2 + frame.width : pad;
           const vpTop = pad;
           const vpW = vp === 'mobile' ? mobileW : frame.width;
           const vpH = vp === 'mobile' ? mobileH : frame.height;
@@ -2072,4 +2082,4 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = ({
       </div>
     </div>
   );
-};
+});

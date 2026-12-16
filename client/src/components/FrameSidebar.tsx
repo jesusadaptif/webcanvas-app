@@ -35,6 +35,7 @@ interface FrameSidebarProps {
   projectsList: ProjectSummary[];
   onSelectFrame: (frameId: string, additive?: boolean) => void;
   onFocusFrame: (frame: WebFrame) => void;
+  onZoomToFrame?: (frame: WebFrame) => void;
   onContextMenuFrame: (e: React.MouseEvent, frameId: string) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
@@ -61,6 +62,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   projectsList,
   onSelectFrame,
   onFocusFrame,
+  onZoomToFrame,
   onContextMenuFrame,
   onDuplicateFrame,
   onDeleteFrame,
@@ -225,6 +227,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                           onFocusFrame(frame);
                         }
                       }}
+                      onDoubleClick={() => onZoomToFrame?.(frame)}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -289,10 +292,15 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                     {activeGroups.map(({ group, members }) => {
                       const isCollapsed = Boolean(collapsedGroups[group.id]);
                       const isEditing = editingGroupId === group.id;
+                      const groupHex = group.color || '#60a5fa';
                       return (
                         <div
                           key={group.id}
-                          className="rounded-xl border border-blue-500/30 bg-blue-500/[0.04] overflow-hidden mb-1.5"
+                          style={{
+                            borderColor: `${groupHex}55`,
+                            backgroundColor: `${groupHex}0a`,
+                          }}
+                          className="rounded-xl border overflow-hidden mb-1.5"
                         >
                           <div
                             onClick={() =>
@@ -301,7 +309,8 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                                 [group.id]: !prev[group.id],
                               }))
                             }
-                            className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-blue-500/10 hover:bg-blue-500/15 cursor-pointer"
+                            style={{ backgroundColor: `${groupHex}1a` }}
+                            className="flex items-center justify-between gap-1.5 px-2 py-1.5 hover:brightness-110 cursor-pointer transition-all"
                           >
                             <div className="flex items-center gap-1.5 min-w-0 flex-1">
                               {isCollapsed ? (
@@ -309,7 +318,11 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                               ) : (
                                 <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                               )}
-                              <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: groupHex }}
+                              />
+                              <Layers className="w-3.5 h-3.5 shrink-0" style={{ color: groupHex }} />
                               {isEditing ? (
                                 <input
                                   type="text"

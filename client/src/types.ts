@@ -96,9 +96,19 @@ export interface UserProfile {
   emailPrefs?: EmailPrefs;
 }
 
+export const GROUP_COLORS: Array<{ id: string; label: string; hex: string }> = [
+  { id: 'blue', label: 'Azul', hex: '#60a5fa' },
+  { id: 'emerald', label: 'Esmeralda', hex: '#34d399' },
+  { id: 'amber', label: 'Ámbar', hex: '#fbbf24' },
+  { id: 'pink', label: 'Rosa', hex: '#f472b6' },
+  { id: 'violet', label: 'Violeta', hex: '#a78bfa' },
+  { id: 'cyan', label: 'Cian', hex: '#22d3ee' },
+];
+
 export interface WebFrameGroup {
   id: string;
   name: string;
+  color?: string;
   frameIds: string[];
   savedPositions?: Record<string, { x: number; y: number }>;
 }

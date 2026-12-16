@@ -36,7 +36,7 @@ interface CanvasCommentLayerProps {
   onToggleResolveComment: (commentId: string) => void;
 }
 
-export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
+export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(({
   comments,
   zoom,
   activeCommentId,
@@ -517,4 +517,4 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = ({
       )}
     </>
   );
-};
+});

@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { AtSign, CheckCircle2, Eye, EyeOff, MessageSquare, PanelRightClose, Trash2 } from 'lucide-react';
+import {
+  AtSign,
+  Check,
+  CheckCircle2,
+  ClipboardCopy,
+  Eye,
+  EyeOff,
+  MessageSquare,
+  PanelRightClose,
+  Trash2,
+} from 'lucide-react';
 import {
   COMMENT_TAGS,
   type CommentTag,
@@ -44,6 +54,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   const [tagFilter, setTagFilter] = useState<CommentTag | 'all'>('all');
   const [authorFilter, setAuthorFilter] = useState<string>('all');
   const [onlyMyMentions, setOnlyMyMentions] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
 
   const authors = Array.from(new Set(comments.map((c) => c.author))).sort();
   const mentionsCount = comments.filter((c) =>
@@ -64,6 +75,40 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
       ? 'Canvas libre'
       : frames.find((f) => f.id === frameId)?.title || 'Page';
 
+  const handleExportMarkdown = () => {
+    const grouped = new Map<string, CommentThread[]>();
+    for (const c of filtered) {
+      const key = getFrameTitle(c.frameId);
+      const list = grouped.get(key) || [];
+      list.push(c);
+      grouped.set(key, list);
+    }
+
+    const lines: string[] = [
+      `# Reporte de Feedback (${filtered.length} comentarios)`,
+      '',
+    ];
+    for (const [pageTitle, items] of grouped.entries()) {
+      lines.push(`## ${pageTitle}`);
+      for (const c of items) {
+        const status = c.resolved ? '[x]' : '[ ]';
+        const tagLabel = c.tag
+          ? ` \`${COMMENT_TAGS.find((t) => t.id === c.tag)?.label || c.tag}\``
+          : '';
+        lines.push(`- ${status}${tagLabel} **${c.author}**: ${c.text}`);
+        for (const r of c.replies) {
+          lines.push(`  - *${r.author}*: ${r.text}`);
+        }
+      }
+      lines.push('');
+    }
+
+    navigator.clipboard.writeText(lines.join('\n')).then(() => {
+      setCopiedReport(true);
+      window.setTimeout(() => setCopiedReport(false), 2000);
+    });
+  };
+
   return (
     <aside className="w-72 bg-[#252525] border-l border-white/10 flex flex-col h-full shrink-0 z-20">
       <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
@@ -75,6 +120,20 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           <span className="text-[11px] text-zinc-400">{comments.length}</span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleExportMarkdown}
+            disabled={filtered.length === 0}
+            title="Copiar reporte de comentarios en Markdown"
+            className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium border bg-[#1e1e1e] border-white/10 text-zinc-300 hover:text-white disabled:opacity-40 cursor-pointer transition-colors"
+          >
+            {copiedReport ? (
+              <Check className="w-3 h-3 text-emerald-400" />
+            ) : (
+              <ClipboardCopy className="w-3 h-3" />
+            )}
+            <span>{copiedReport ? 'Copiado' : 'MD'}</span>
+          </button>
           <button
             type="button"
             onClick={onCycleCanvasCommentsMode}

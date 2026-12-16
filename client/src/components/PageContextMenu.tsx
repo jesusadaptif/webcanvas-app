@@ -8,7 +8,8 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import type { WebFrame } from '../types';
+import { ProjectPickerSubmenu } from './ProjectPickerSubmenu';
+import type { ProjectSummary, WebFrame } from '../types';
 
 interface PageContextMenuProps {
   frame: WebFrame;
@@ -24,6 +25,8 @@ interface PageContextMenuProps {
   onUngroup?: () => void;
   canGroupCount?: number;
   onGroupSelected?: () => void;
+  otherProjects?: ProjectSummary[];
+  onCopyToProject?: (targetProjectId: string) => void;
 }
 
 export const PageContextMenu: React.FC<PageContextMenuProps> = ({
@@ -40,6 +43,8 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
   onUngroup,
   canGroupCount,
   onGroupSelected,
+  otherProjects = [],
+  onCopyToProject,
 }) => {
   useEffect(() => {
     const close = () => onClose();
@@ -154,6 +159,16 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
           }
         }}
       />
+      {otherProjects.length > 0 && onCopyToProject && (
+        <ProjectPickerSubmenu
+          label="Copiar a proyecto"
+          projects={otherProjects}
+          onSelect={(targetId) => {
+            onCopyToProject(targetId);
+            onClose();
+          }}
+        />
+      )}
       <MenuItem
         icon={<ExternalLink className="w-3.5 h-3.5 text-zinc-400" />}
         label="Abrir en nueva pestaña"

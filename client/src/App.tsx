@@ -1,34 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
-  Check,
-  Copy,
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
-  FolderPlus,
   Globe,
   Hand,
   Layers,
   MessageSquare,
   MousePointer,
-  Plus,
-  Users,
-  Volume2,
-  VolumeX,
   X,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
   PanelLeftOpen,
   PanelRightOpen,
 } from 'lucide-react';
 import { AddFrameModal } from './components/AddFrameModal';
 import { CanvasCommentLayer } from './components/CanvasCommentLayer';
+import { CanvasContextMenus } from './components/CanvasContextMenus';
+import { CanvasMinimap } from './components/CanvasMinimap';
 import { CommentSidebar, commentMentionsUser } from './components/CommentSidebar';
+import { FrameGroupBox } from './components/FrameGroupBox';
 import { FrameSidebar } from './components/FrameSidebar';
-import { PageContextMenu } from './components/PageContextMenu';
+import { QuickSearchModal } from './components/QuickSearchModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { TopHeader } from './components/TopHeader';
 import { WebFrameCard } from './components/WebFrameCard';
 import { WelcomeIdentityModal } from './components/WelcomeIdentityModal';
+import { useProjectSync } from './hooks/useProjectSync';
 import {
   VIEWPORT_PRESETS,
   getAuthorInitials,
@@ -44,6 +42,29 @@ import {
 } from './types';
 
 const COLORS = ['#3b82f6', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4'];
+const EMPTY_COMMENTS: CommentThread[] = [];
+
+function cloneFrameWithComments(
+  source: WebFrame,
+  allComments: CommentThread[],
+  overrides: Partial<WebFrame> = {},
+): { frame: WebFrame; comments: CommentThread[] } {
+  const newFrameId = `frame-${Math.random().toString(36).slice(2, 8)}`;
+  const clonedFrame: WebFrame = {
+    ...source,
+    ...overrides,
+    id: newFrameId,
+  };
+  const clonedComments: CommentThread[] = allComments
+    .filter((c) => c.frameId === source.id)
+    .map((c) => ({
+      ...c,
+      id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      frameId: newFrameId,
+      replies: c.replies.map((r) => ({ ...r })),
+    }));
+  return { frame: clonedFrame, comments: clonedComments };
+}
 
 function playNotificationChime() {
   try {
@@ -152,13 +173,21 @@ export default function App() {
     scrollY?: number;
   } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [presenceCount, setPresenceCount] = useState(1);
   const [activePeers, setActivePeers] = useState<
     Array<{ clientId: string; name: string; color: string }>
   >([]);
   const [followingPeerId, setFollowingPeerId] = useState<string | null>(null);
-  const [showPeersDropdown, setShowPeersDropdown] = useState(false);
+  const [canvasTheme, setCanvasTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('webcanvas_canvas_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [cursors, setCursors] = useState<Record<string, CursorPresence>>({});
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
@@ -178,6 +207,29 @@ export default function App() {
     }>
   >([]);
   const [joinIdInput, setJoinIdInput] = useState('');
+  const [actionToast, setActionToast] = useState<{
+    message: string;
+    kind: 'success' | 'info' | 'error';
+    targetProjectId?: string;
+  } | null>(null);
+  const actionToastTimerRef = useRef<number | null>(null);
+  const showActionToast = useCallback(
+    (
+      message: string,
+      kind: 'success' | 'info' | 'error' = 'success',
+      targetProjectId?: string,
+    ) => {
+      if (actionToastTimerRef.current !== null) {
+        window.clearTimeout(actionToastTimerRef.current);
+      }
+      setActionToast({ message, kind, targetProjectId });
+      actionToastTimerRef.current = window.setTimeout(() => {
+        setActionToast(null);
+        actionToastTimerRef.current = null;
+      }, targetProjectId ? 5000 : 3200);
+    },
+    [],
+  );
   const [contextMenu, setContextMenu] = useState<{
     frameId: string;
     x: number;
@@ -234,14 +286,23 @@ export default function App() {
   soundEnabledRef.current = soundEnabled;
   const userNameRef = useRef(userName);
   userNameRef.current = userName;
-  const headerRef = useRef<HTMLElement>(null);
-  const headerLeftRef = useRef<HTMLDivElement>(null);
-  const headerRightRef = useRef<HTMLDivElement>(null);
-  const [headerScale, setHeaderScale] = useState(1);
+  const userColorRef = useRef(userColor);
+  userColorRef.current = userColor;
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const draftPinRef = useRef(draftPin);
+  draftPinRef.current = draftPin;
+  const [canvasViewportSize, setCanvasViewportSize] = useState({ width: 1200, height: 800 });
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0, origX: 0, origY: 0 });
-  const undoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
-  const redoStackRef = useRef<{ frames: WebFrame[]; comments: CommentThread[] }[]>([]);
+  const undoStackRef = useRef<
+    { frames: WebFrame[]; groups: WebFrameGroup[]; comments: CommentThread[] }[]
+  >([]);
+  const redoStackRef = useRef<
+    { frames: WebFrame[]; groups: WebFrameGroup[]; comments: CommentThread[] }[]
+  >([]);
   const lastDragSnapshotRef = useRef<number>(0);
 
   const fetchProjects = useCallback(() => {
@@ -257,33 +318,17 @@ export default function App() {
     fetchProjects();
   }, [fetchProjects, projectId]);
 
-  // Proportionally scale the top bar when viewport width is smaller than its natural width
   useEffect(() => {
-    const updateHeaderScale = () => {
-      const header = headerRef.current;
-      const leftEl = headerLeftRef.current;
-      const rightEl = headerRightRef.current;
-      if (!header || !leftEl || !rightEl) return;
-      const availW = header.clientWidth - 16; // px-2 = 8px each side
-      const naturalW = leftEl.scrollWidth + rightEl.scrollWidth + 16;
-      if (availW > 0 && naturalW > availW) {
-        setHeaderScale(Math.max(0.4, availW / naturalW));
-      } else {
-        setHeaderScale(1);
-      }
+    const el = canvasRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      setCanvasViewportSize({ width: el.clientWidth, height: el.clientHeight });
     };
-
-    updateHeaderScale();
-    const ro = new ResizeObserver(updateHeaderScale);
-    if (headerRef.current) ro.observe(headerRef.current);
-    if (headerLeftRef.current) ro.observe(headerLeftRef.current);
-    if (headerRightRef.current) ro.observe(headerRightRef.current);
-    window.addEventListener('resize', updateHeaderScale);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', updateHeaderScale);
-    };
-  }, [project?.name, projectId, userName, copiedLink]);
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const sendWs = useCallback((payload: unknown) => {
     const ws = wsRef.current;
@@ -369,17 +414,27 @@ export default function App() {
       ...undoStackRef.current.slice(-29),
       {
         frames: proj.frames.map((f) => ({ ...f })),
+        groups: (proj.groups || []).map((g) => ({
+          ...g,
+          frameIds: [...g.frameIds],
+          savedPositions: g.savedPositions ? { ...g.savedPositions } : undefined,
+        })),
         comments: proj.comments.map((c) => ({ ...c, replies: [...c.replies] })),
       },
     ];
   }, []);
 
   const applySnapshot = useCallback(
-    (snapshot: { frames: WebFrame[]; comments: CommentThread[] }) => {
+    (snapshot: {
+      frames: WebFrame[];
+      groups: WebFrameGroup[];
+      comments: CommentThread[];
+    }) => {
       if (!project) return;
       const restored: ProjectData = {
         ...project,
         frames: snapshot.frames,
+        groups: snapshot.groups,
         comments: snapshot.comments,
       };
       setProject(restored);
@@ -391,6 +446,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           frames: snapshot.frames,
+          groups: snapshot.groups,
           comments: snapshot.comments,
         }),
       }).catch(() => {});
@@ -410,6 +466,11 @@ export default function App() {
       ...redoStackRef.current.slice(-29),
       {
         frames: project.frames.map((f) => ({ ...f })),
+        groups: (project.groups || []).map((g) => ({
+          ...g,
+          frameIds: [...g.frameIds],
+          savedPositions: g.savedPositions ? { ...g.savedPositions } : undefined,
+        })),
         comments: project.comments.map((c) => ({ ...c, replies: [...c.replies] })),
       },
     ];
@@ -424,6 +485,11 @@ export default function App() {
       ...undoStackRef.current.slice(-29),
       {
         frames: project.frames.map((f) => ({ ...f })),
+        groups: (project.groups || []).map((g) => ({
+          ...g,
+          frameIds: [...g.frameIds],
+          savedPositions: g.savedPositions ? { ...g.savedPositions } : undefined,
+        })),
         comments: project.comments.map((c) => ({ ...c, replies: [...c.replies] })),
       },
     ];
@@ -523,332 +589,42 @@ export default function App() {
         }
         return peerId;
       });
-      setShowPeersDropdown(false);
     },
     [identity.clientId, applyFollowViewport],
   );
 
-  // Broadcast own viewport center + zoom (16ms over WS, fast push over HTTP when peers are online)
-  useEffect(() => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect || followingPeerId) return;
-    const viewX = Math.round((rect.width / 2 - pan.x) / zoom);
-    const viewY = Math.round((rect.height / 2 - pan.y) / zoom);
-    latestViewportRef.current = { viewX, viewY, zoom };
-    const ws = wsRef.current;
-    const isWsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN);
-    const delay = isWsOpen ? 16 : 90;
-    const timer = window.setTimeout(() => {
-      if (isWsOpen) {
-        sendWs({
-          type: 'viewport:sync',
-          name: userNameRef.current,
-          color: userColor,
-          viewX,
-          viewY,
-          zoom,
-        });
-      } else if (activePeersCountRef.current > 1) {
-        fetch(`/api/projects/${encodeURIComponent(projectId)}/sync`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            clientId: identity.clientId,
-            name: userNameRef.current,
-            color: userColor,
-            x: latestCursorRef.current?.x,
-            y: latestCursorRef.current?.y,
-            viewX,
-            viewY,
-            zoom,
-            sinceUpdatedAt: projectUpdatedAtRef.current,
-          }),
-        }).catch(() => {});
-      }
-    }, delay);
-    return () => window.clearTimeout(timer);
-  }, [pan, zoom, userColor, followingPeerId, sendWs, projectId, identity.clientId]);
-
-  // Connect WebSocket for current projectId (with fast Redis/HTTP sync fallback for serverless Vercel)
-  useEffect(() => {
-    setProject(null);
-    setCursors({});
-    setActivePeers([]);
-    knownCommentStateRef.current = new Map();
-    setSelectedFrameId(null);
+  const handleResetSelection = useCallback(() => {
+    setSelectedFrameIds([]);
     setActiveCommentId(null);
     setDraftPin(null);
+  }, []);
 
-    let cancelled = false;
-    fetch(`/api/projects/${encodeURIComponent(projectId)}`)
-      .then(async (r) => {
-        if (!r.ok) return null;
-        const ct = r.headers.get('content-type') || '';
-        if (!ct.includes('application/json')) return null;
-        return (await r.json()) as ProjectData;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setProject((prev) =>
-            prev ||
-            data || {
-              id: projectId,
-              name: `Proyecto ${projectId}`,
-              frames: [],
-              comments: [],
-              updatedAt: new Date().toISOString(),
-            },
-          );
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setProject((prev) =>
-            prev || {
-              id: projectId,
-              name: `Proyecto ${projectId}`,
-              frames: [],
-              comments: [],
-              updatedAt: new Date().toISOString(),
-            },
-          );
-        }
-      });
-
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws?projectId=${encodeURIComponent(
-      projectId,
-    )}&clientId=${encodeURIComponent(identity.clientId)}&name=${encodeURIComponent(
-      userNameRef.current,
-    )}&color=${encodeURIComponent(userColor)}`;
-
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    let pollTimer: number | null = null;
-    const scheduleNextSync = () => {
-      if (cancelled) return;
-      const delay = followingPeerIdRef.current
-        ? 220
-        : activePeersCountRef.current > 1
-          ? 350
-          : 1500;
-      pollTimer = window.setTimeout(runSync, delay);
-    };
-
-    const runSync = () => {
-      if (cancelled) return;
-      if (ws.readyState === WebSocket.OPEN || document.visibilityState === 'hidden') {
-        scheduleNextSync();
-        return;
-      }
-      fetch(`/api/projects/${encodeURIComponent(projectId)}/sync`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientId: identity.clientId,
-          name: userNameRef.current,
-          color: userColor,
-          x: latestCursorRef.current?.x,
-          y: latestCursorRef.current?.y,
-          viewX: latestViewportRef.current?.viewX,
-          viewY: latestViewportRef.current?.viewY,
-          zoom: latestViewportRef.current?.zoom,
-          sinceUpdatedAt: projectUpdatedAtRef.current,
-        }),
-      })
-        .then(async (r) => {
-          if (!r.ok) return null;
-          const ct = r.headers.get('content-type') || '';
-          if (!ct.includes('application/json')) return null;
-          return (await r.json()) as {
-            peers?: Array<{
-              clientId: string;
-              name: string;
-              color: string;
-              x?: number;
-              y?: number;
-              viewX?: number;
-              viewY?: number;
-              zoom?: number;
-            }>;
-            updatedAt?: string;
-            project?: ProjectData;
-          };
-        })
-        .then((sync) => {
-          if (cancelled || !sync) return;
-          if (Array.isArray(sync.peers)) {
-            setPresenceCount(sync.peers.length || 1);
-            setActivePeers(
-              sync.peers.map((p) => ({
-                clientId: p.clientId,
-                name: p.name,
-                color: p.color,
-              })),
-            );
-            const nextCursors: Record<string, CursorPresence> = {};
-            for (const p of sync.peers) {
-              if (p.clientId !== identity.clientId) {
-                if (typeof p.x === 'number' && typeof p.y === 'number') {
-                  nextCursors[p.clientId] = {
-                    clientId: p.clientId,
-                    name: p.name,
-                    color: p.color,
-                    x: p.x,
-                    y: p.y,
-                  };
-                }
-                if (
-                  typeof p.viewX === 'number' &&
-                  typeof p.viewY === 'number' &&
-                  typeof p.zoom === 'number'
-                ) {
-                  const vp = { viewX: p.viewX, viewY: p.viewY, zoom: p.zoom };
-                  peerViewportsRef.current[p.clientId] = vp;
-                  if (followingPeerIdRef.current === p.clientId) {
-                    applyFollowViewport(p.clientId, vp);
-                  }
-                }
-              }
-            }
-            if (
-              followingPeerIdRef.current &&
-              !sync.peers.some((p) => p.clientId === followingPeerIdRef.current)
-            ) {
-              setFollowingPeerId(null);
-            }
-            setCursors(nextCursors);
-          }
-          if (sync.project) {
-            setProject((prev) => {
-              if (!prev) return sync.project!;
-              if (prev.updatedAt === sync.project!.updatedAt) return prev;
-              return sync.project!;
-            });
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          scheduleNextSync();
-        });
-    };
-
-    scheduleNextSync();
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        switch (msg.type) {
-          case 'project:sync':
-            setProject(msg.project);
-            break;
-          case 'presence:count':
-            setPresenceCount(msg.count);
-            if (Array.isArray(msg.peers)) {
-              setActivePeers(msg.peers);
-            }
-            break;
-          case 'project:rename':
-            setProject((prev) => (prev ? { ...prev, name: msg.name } : prev));
-            break;
-          case 'frame:add':
-            setProject((prev) =>
-              prev ? { ...prev, frames: [...prev.frames, msg.frame] } : prev,
-            );
-            break;
-          case 'frame:update':
-            setProject((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    frames: prev.frames.map((f) => (f.id === msg.frame.id ? msg.frame : f)),
-                  }
-                : prev,
-            );
-            break;
-          case 'frame:delete':
-            setProject((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    frames: prev.frames.filter((f) => f.id !== msg.frameId),
-                    comments: prev.comments.filter((c) => c.frameId !== msg.frameId),
-                  }
-                : prev,
-            );
-            break;
-          case 'comment:add':
-            setProject((prev) =>
-              prev ? { ...prev, comments: [...prev.comments, msg.comment] } : prev,
-            );
-            break;
-          case 'comment:update':
-            setProject((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    comments: prev.comments.map((c) =>
-                      c.id === msg.comment.id ? msg.comment : c,
-                    ),
-                  }
-                : prev,
-            );
-            break;
-          case 'comment:delete':
-            setProject((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    comments: prev.comments.filter((c) => c.id !== msg.commentId),
-                  }
-                : prev,
-            );
-            break;
-          case 'cursor:move':
-            setCursors((prev) => ({
-              ...prev,
-              [msg.clientId]: {
-                clientId: msg.clientId,
-                name: msg.name,
-                color: msg.color,
-                x: msg.x,
-                y: msg.y,
-              },
-            }));
-            break;
-          case 'viewport:sync':
-            if (
-              typeof msg.viewX === 'number' &&
-              typeof msg.viewY === 'number' &&
-              typeof msg.zoom === 'number'
-            ) {
-              const vp = { viewX: msg.viewX, viewY: msg.viewY, zoom: msg.zoom };
-              peerViewportsRef.current[msg.clientId] = vp;
-              if (followingPeerIdRef.current === msg.clientId) {
-                applyFollowViewport(msg.clientId, vp);
-              }
-            }
-            break;
-          case 'cursor:leave':
-            setCursors((prev) => {
-              const next = { ...prev };
-              delete next[msg.clientId];
-              return next;
-            });
-            break;
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    return () => {
-      cancelled = true;
-      if (pollTimer !== null) window.clearTimeout(pollTimer);
-      ws.close();
-    };
-  }, [projectId, identity.clientId]);
+  useProjectSync({
+    projectId,
+    clientId: identity.clientId,
+    userNameRef,
+    userColor,
+    pan,
+    zoom,
+    followingPeerId,
+    followingPeerIdRef,
+    activePeersCountRef,
+    wsRef,
+    canvasRef,
+    latestCursorRef,
+    latestViewportRef,
+    peerViewportsRef,
+    projectUpdatedAtRef,
+    knownCommentStateRef,
+    sendWs,
+    applyFollowViewport,
+    setProject,
+    setCursors,
+    setActivePeers,
+    setPresenceCount,
+    setFollowingPeerId,
+    onResetSelection: handleResetSelection,
+  });
 
   const handleCancelDraft = useCallback(() => {
     setDraftPin(null);
@@ -866,11 +642,17 @@ export default function App() {
   // Keyboard shortcuts (V, H, C, I, Space, Delete/Backspace, Ctrl+Z)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowQuickSearch((v) => !v);
+        return;
+      }
       if (e.key === 'Escape') {
         setDraftPin(null);
         setActiveCommentId(null);
         setContextMenu(null);
         setGroupContextMenu(null);
+        setShowQuickSearch(false);
         setTool('select');
         return;
       }
@@ -910,6 +692,23 @@ export default function App() {
         selectTool('hand');
       } else if (e.key.toLowerCase() === 'c') {
         selectTool('comment');
+      } else if (e.shiftKey && e.code === 'Digit1') {
+        e.preventDefault();
+        fitToScreenRef.current?.();
+      } else if (e.shiftKey && e.code === 'Digit0') {
+        e.preventDefault();
+        setZoom(1);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((v) => !v);
+      } else if (e.shiftKey && e.code === 'Digit2' && selectedFrameIds.length > 0) {
+        const target = projectRef.current?.frames.find(
+          (f) => f.id === selectedFrameIds[selectedFrameIds.length - 1],
+        );
+        if (target) {
+          e.preventDefault();
+          zoomToFrameRef.current?.(target);
+        }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (draftPin || tool === 'comment') {
           e.preventDefault();
@@ -1224,17 +1023,21 @@ export default function App() {
     setShowAddModal(false);
   };
 
-  const getFrameSpan = (f: WebFrame) => ({
-    w: f.width + (f.hasMobile ? (f.mobileWidth || 390) + 12 : 0),
-    h: Math.max(f.height, f.hasMobile ? f.mobileHeight || 844 : 0),
-  });
+  const getFrameSpan = useCallback((f: WebFrame) => ({
+    w: f.width + (f.hasMobile ? (f.mobileWidth || 390) + 120 : 0),
+    h:
+      Math.max(f.height, f.hasMobile ? f.mobileHeight || 844 : 0) +
+      (f.hasMobile ? 80 : 0) +
+      48,
+  }), []);
 
-  const handleFrameDragEnd = (
+  const handleFrameDragEnd = useCallback((
     dragged: WebFrame,
     origPos: { x: number; y: number },
   ) => {
-    if (!project) return;
-    const existingGroups = project.groups || [];
+    const proj = projectRef.current;
+    if (!proj) return;
+    const existingGroups = proj.groups || [];
     if (existingGroups.some((g) => g.frameIds.includes(dragged.id))) {
       return;
     }
@@ -1245,7 +1048,7 @@ export default function App() {
     const dRight = dLeft + dragSpan.w;
     const dBottom = dTop + dragSpan.h;
 
-    const target = project.frames.find((other) => {
+    const target = proj.frames.find((other) => {
       if (other.id === dragged.id) return false;
       const oSpan = getFrameSpan(other);
       const oLeft = other.x;
@@ -1259,11 +1062,11 @@ export default function App() {
 
     if (!target) return;
 
-    pushUndoSnapshot(project);
+    pushUndoSnapshot(proj);
     const targetGroup = existingGroups.find((g) => g.frameIds.includes(target.id));
 
     if (targetGroup) {
-      const groupFrames = project.frames.filter((f) =>
+      const groupFrames = proj.frames.filter((f) =>
         targetGroup.frameIds.includes(f.id),
       );
       const maxRight = Math.max(
@@ -1272,7 +1075,7 @@ export default function App() {
       const minY = Math.min(...groupFrames.map((f) => f.y));
       const snapped: WebFrame = {
         ...dragged,
-        x: Math.round(maxRight + 28),
+        x: Math.round(maxRight + 40),
         y: Math.round(minY),
       };
       const updatedGroup: WebFrameGroup = {
@@ -1283,21 +1086,21 @@ export default function App() {
           [dragged.id]: origPos,
         },
       };
-      const nextFrames = project.frames.map((f) =>
+      const nextFrames = proj.frames.map((f) =>
         f.id === snapped.id ? snapped : f,
       );
       const nextGroups = existingGroups.map((g) =>
         g.id === updatedGroup.id ? updatedGroup : g,
       );
-      setProject({ ...project, frames: nextFrames, groups: nextGroups });
+      setProject({ ...proj, frames: nextFrames, groups: nextGroups });
       sendWs({ type: 'frame:update', frame: snapped });
-      persistAtomicOp(project.id, { op: 'frame:update', frame: snapped });
-      persistAtomicOp(project.id, { op: 'group:upsert', group: updatedGroup });
+      persistAtomicOp(proj.id, { op: 'frame:update', frame: snapped });
+      persistAtomicOp(proj.id, { op: 'group:upsert', group: updatedGroup });
     } else {
       const tSpan = getFrameSpan(target);
       const snapped: WebFrame = {
         ...dragged,
-        x: Math.round(target.x + tSpan.w + 28),
+        x: Math.round(target.x + tSpan.w + 40),
         y: Math.round(target.y),
       };
       const newGroup: WebFrameGroup = {
@@ -1309,16 +1112,16 @@ export default function App() {
           [dragged.id]: origPos,
         },
       };
-      const nextFrames = project.frames.map((f) =>
+      const nextFrames = proj.frames.map((f) =>
         f.id === snapped.id ? snapped : f,
       );
       const nextGroups = [...existingGroups, newGroup];
-      setProject({ ...project, frames: nextFrames, groups: nextGroups });
+      setProject({ ...proj, frames: nextFrames, groups: nextGroups });
       sendWs({ type: 'frame:update', frame: snapped });
-      persistAtomicOp(project.id, { op: 'frame:update', frame: snapped });
-      persistAtomicOp(project.id, { op: 'group:upsert', group: newGroup });
+      persistAtomicOp(proj.id, { op: 'frame:update', frame: snapped });
+      persistAtomicOp(proj.id, { op: 'group:upsert', group: newGroup });
     }
-  };
+  }, [getFrameSpan, pushUndoSnapshot, sendWs, persistAtomicOp]);
 
   const handleGroupSelectedFrames = () => {
     if (!project || selectedFrameIds.length < 2) return;
@@ -1340,7 +1143,7 @@ export default function App() {
     for (const t of targets) {
       const moved = { ...t, x: Math.round(cursorX), y: Math.round(anchor.y) };
       updatedMap.set(t.id, moved);
-      cursorX += getFrameSpan(t).w + 28;
+      cursorX += getFrameSpan(t).w + 40;
     }
 
     const newGroup: WebFrameGroup = {
@@ -1358,6 +1161,7 @@ export default function App() {
       persistAtomicOp(project.id, { op: 'frame:update', frame: moved });
     }
     persistAtomicOp(project.id, { op: 'group:upsert', group: newGroup });
+    showActionToast(`Grupo "${newGroup.name}" creado con ${targets.length} páginas`, 'info');
   };
 
   const handleRenameGroup = (groupId: string, name: string) => {
@@ -1378,6 +1182,18 @@ export default function App() {
     if (!target) return;
     const trimmed = target.name.trim() || 'Group';
     const updated: WebFrameGroup = { ...target, name: trimmed };
+    setProject({
+      ...project,
+      groups: (project.groups || []).map((g) => (g.id === groupId ? updated : g)),
+    });
+    persistAtomicOp(project.id, { op: 'group:upsert', group: updated });
+  };
+
+  const handleSetGroupColor = (groupId: string, color: string) => {
+    if (!project) return;
+    const target = (project.groups || []).find((g) => g.id === groupId);
+    if (!target) return;
+    const updated: WebFrameGroup = { ...target, color };
     setProject({
       ...project,
       groups: (project.groups || []).map((g) => (g.id === groupId ? updated : g)),
@@ -1472,26 +1288,25 @@ export default function App() {
     window.addEventListener('pointerup', onUp);
   };
 
-  const handleUpdateFrame = (updated: WebFrame) => {
+  const handleUpdateFrame = useCallback((updated: WebFrame) => {
     const now = Date.now();
     if (now - lastDragSnapshotRef.current > 800) {
-      pushUndoSnapshot(project);
+      pushUndoSnapshot(projectRef.current);
     }
     lastDragSnapshotRef.current = now;
     setProject((prev) => {
       if (!prev) return prev;
-      const next = {
+      return {
         ...prev,
         frames: prev.frames.map((f) => (f.id === updated.id ? updated : f)),
       };
-      return next;
     });
     sendWs({ type: 'frame:update', frame: updated });
-    persistAtomicOp(projectId, { op: 'frame:update', frame: updated });
-  };
+    persistAtomicOp(projectIdRef.current, { op: 'frame:update', frame: updated });
+  }, [pushUndoSnapshot, sendWs, persistAtomicOp]);
 
-  const handleDeleteFrame = (frameId: string) => {
-    pushUndoSnapshot(project);
+  const handleDeleteFrame = useCallback((frameId: string) => {
+    pushUndoSnapshot(projectRef.current);
     setProject((prev) => {
       if (!prev) return prev;
       return {
@@ -1501,36 +1316,155 @@ export default function App() {
       };
     });
     sendWs({ type: 'frame:delete', frameId });
-    persistAtomicOp(projectId, { op: 'frame:delete', frameId });
-  };
+    persistAtomicOp(projectIdRef.current, { op: 'frame:delete', frameId });
+  }, [pushUndoSnapshot, sendWs, persistAtomicOp]);
 
-  const handleDuplicateFrame = (
+  const handleDuplicateFrame = useCallback((
     source: WebFrame,
     targetPreset: Exclude<ViewportPreset, 'custom'>,
   ) => {
-    if (!project) return;
-    pushUndoSnapshot(project);
+    const proj = projectRef.current;
+    if (!proj) return;
+    pushUndoSnapshot(proj);
     const dims = VIEWPORT_PRESETS[targetPreset];
     const baseName = source.title.replace(/\s*—\s*(Desktop|Tablet|Mobile)$/i, '');
     const presetLabel =
       targetPreset.charAt(0).toUpperCase() + targetPreset.slice(1);
-    const gap = 0;
-    const cloned: WebFrame = {
-      id: `frame-${Math.random().toString(36).slice(2, 8)}`,
+    const { frame: cloned } = cloneFrameWithComments(source, EMPTY_COMMENTS, {
       title: `${baseName} — ${presetLabel}`,
-      url: source.url,
-      x: source.x + source.width + gap,
+      x: source.x + source.width,
       y: source.y,
       width: dims.width,
       height: dims.height,
       preset: targetPreset,
-      useProxy: source.useProxy,
-    };
-    setProject({ ...project, frames: [...project.frames, cloned] });
+    });
+    setProject({ ...proj, frames: [...proj.frames, cloned] });
     sendWs({ type: 'frame:add', frame: cloned });
-    persistAtomicOp(project.id, { op: 'frame:add', frame: cloned });
+    persistAtomicOp(proj.id, { op: 'frame:add', frame: cloned });
     setSelectedFrameId(cloned.id);
-  };
+  }, [pushUndoSnapshot, sendWs, persistAtomicOp, setSelectedFrameId]);
+
+  const copyClonedPayloadsToProject = useCallback(
+    async (
+      targetProjectId: string,
+      frames: WebFrame[],
+      comments: CommentThread[],
+      group?: WebFrameGroup,
+    ) => {
+      const endpoint = `/api/projects/${encodeURIComponent(targetProjectId)}`;
+      for (const frame of frames) {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'frame:add', frame }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
+      for (const comment of comments) {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'comment:add', comment }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
+      if (group) {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ op: 'group:upsert', group }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
+      await fetchProjects();
+    },
+    [fetchProjects],
+  );
+
+  const handleCopyFrameToProject = useCallback(async (
+    source: WebFrame,
+    targetProjectId: string,
+  ) => {
+    const proj = projectRef.current;
+    if (!proj || !targetProjectId || targetProjectId === proj.id) return;
+    const { frame: clonedFrame, comments: clonedComments } = cloneFrameWithComments(
+      source,
+      proj.comments,
+    );
+    try {
+      await copyClonedPayloadsToProject(targetProjectId, [clonedFrame], clonedComments);
+      const targetName =
+        projectsList.find((p) => p.id === targetProjectId)?.name || targetProjectId;
+      showActionToast(
+        `Página "${source.title}" copiada a "${targetName}"` +
+          (clonedComments.length > 0 ? ` (${clonedComments.length} comentarios)` : ''),
+        'success',
+        targetProjectId,
+      );
+    } catch (err) {
+      console.error('Error copying frame to project:', err);
+      showActionToast('No se pudo copiar la página al proyecto destino.', 'error');
+    }
+  }, [copyClonedPayloadsToProject, projectsList, showActionToast]);
+
+  const handleCopyGroupToProject = useCallback(async (
+    groupId: string,
+    targetProjectId: string,
+  ) => {
+    const proj = projectRef.current;
+    if (!proj || !targetProjectId || targetProjectId === proj.id) return;
+    const group = (proj.groups || []).find((g) => g.id === groupId);
+    if (!group) return;
+    const groupFrames = proj.frames.filter((f) => group.frameIds.includes(f.id));
+    if (groupFrames.length === 0) return;
+
+    const idMap = new Map<string, string>();
+    const clonedFrames: WebFrame[] = [];
+    const clonedComments: CommentThread[] = [];
+    for (const f of groupFrames) {
+      const { frame: cf, comments: cc } = cloneFrameWithComments(f, proj.comments);
+      idMap.set(f.id, cf.id);
+      clonedFrames.push(cf);
+      clonedComments.push(...cc);
+    }
+
+    const remappedSavedPositions = group.savedPositions
+      ? Object.fromEntries(
+          Object.entries(group.savedPositions)
+            .map(([oldId, pos]) => [idMap.get(oldId), pos] as const)
+            .filter((entry): entry is [string, { x: number; y: number }] => Boolean(entry[0])),
+        )
+      : undefined;
+
+    const clonedGroup: WebFrameGroup = {
+      id: `grp-${Math.random().toString(36).slice(2, 8)}`,
+      name: group.name,
+      color: group.color,
+      frameIds: clonedFrames.map((f) => f.id),
+      savedPositions: remappedSavedPositions,
+    };
+
+    try {
+      await copyClonedPayloadsToProject(
+        targetProjectId,
+        clonedFrames,
+        clonedComments,
+        clonedGroup,
+      );
+      const targetName =
+        projectsList.find((p) => p.id === targetProjectId)?.name || targetProjectId;
+      showActionToast(
+        `Grupo "${group.name}" (${clonedFrames.length} páginas` +
+          (clonedComments.length > 0 ? `, ${clonedComments.length} comentarios` : '') +
+          `) copiado a "${targetName}"`,
+        'success',
+        targetProjectId,
+      );
+    } catch (err) {
+      console.error('Error copying group to project:', err);
+      showActionToast('No se pudo copiar el grupo al proyecto destino.', 'error');
+    }
+  }, [copyClonedPayloadsToProject, projectsList, showActionToast]);
 
   const handleAutoArrangeGrid = () => {
     if (!project || project.frames.length === 0) return;
@@ -1640,6 +1574,40 @@ export default function App() {
     [selectedFrameIds, project, pushUndoSnapshot, sendWs, persistAtomicOp],
   );
 
+  const zoomToFrame = useCallback(
+    (frame: WebFrame) => {
+      if (!canvasRef.current) return;
+      const rect = canvasRef.current.getBoundingClientRect();
+      const span = getFrameSpan(frame);
+      const pad = 72;
+      const nextZoom = Math.min(
+        2,
+        Math.max(
+          0.15,
+          Math.min(
+            (rect.width - pad * 2) / Math.max(1, span.w),
+            (rect.height - pad * 2) / Math.max(1, span.h),
+          ),
+        ),
+      );
+      const centerX = frame.x + span.w / 2;
+      const centerY = frame.y + span.h / 2;
+      setZoom(nextZoom);
+      setPan({
+        x: Math.round(rect.width / 2 - centerX * nextZoom),
+        y: Math.round(rect.height / 2 - centerY * nextZoom),
+      });
+      setSelectedFrameIds([frame.id]);
+      setActiveCommentId(null);
+    },
+    [getFrameSpan],
+  );
+
+  const fitToScreenRef = useRef<(() => void) | null>(null);
+
+  const zoomToFrameRef = useRef<((frame: WebFrame) => void) | null>(null);
+  zoomToFrameRef.current = zoomToFrame;
+
   const focusFrame = (frame: WebFrame) => {
     if (!canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
@@ -1653,43 +1621,60 @@ export default function App() {
     setActiveCommentId(null);
   };
 
-  const handleSubmitDraftComment = (text: string, tag?: CommentTag) => {
-    if (!draftPin || !project) return;
+  const handleCreateDraftPin = useCallback((
+    frameId: string,
+    x: number,
+    y: number,
+    width?: number,
+    height?: number,
+    viewport?: 'main' | 'mobile',
+    scrollX?: number,
+    scrollY?: number,
+  ) => {
+    setActiveCommentId(null);
+    setDraftPin({ frameId, x, y, width, height, viewport, scrollX, scrollY });
+  }, []);
+
+  const handleSubmitDraftComment = useCallback((text: string, tag?: CommentTag) => {
+    const dp = draftPinRef.current;
+    const proj = projectRef.current;
+    if (!dp || !proj) return;
     const newComment: CommentThread = {
       id: `c-${Math.random().toString(36).slice(2, 8)}`,
-      frameId: draftPin.frameId,
-      x: draftPin.x,
-      y: draftPin.y,
-      width: draftPin.width,
-      height: draftPin.height,
-      viewport: draftPin.viewport,
-      scrollX: draftPin.scrollX,
-      scrollY: draftPin.scrollY,
-      author: userName,
-      color: userColor,
+      frameId: dp.frameId,
+      x: dp.x,
+      y: dp.y,
+      width: dp.width,
+      height: dp.height,
+      viewport: dp.viewport,
+      scrollX: dp.scrollX,
+      scrollY: dp.scrollY,
+      author: userNameRef.current,
+      color: userColorRef.current,
       text,
       tag,
       resolved: false,
       createdAt: new Date().toISOString(),
       replies: [],
     };
-    const nextProject = { ...project, comments: [...project.comments, newComment] };
+    const nextProject = { ...proj, comments: [...proj.comments, newComment] };
     setProject(nextProject);
     sendWs({ type: 'comment:add', comment: newComment });
-    persistAtomicOp(project.id, { op: 'comment:add', comment: newComment });
+    persistAtomicOp(proj.id, { op: 'comment:add', comment: newComment });
     setDraftPin(null);
     setActiveCommentId(newComment.id);
     setTool('select');
-  };
+  }, [sendWs, persistAtomicOp]);
 
-  const handleReplyComment = (commentId: string, text: string) => {
-    if (!project) return;
-    const target = project.comments.find((c) => c.id === commentId);
+  const handleReplyComment = useCallback((commentId: string, text: string) => {
+    const proj = projectRef.current;
+    if (!proj) return;
+    const target = proj.comments.find((c) => c.id === commentId);
     if (!target) return;
     const newReply = {
       id: `r-${Math.random().toString(36).slice(2, 8)}`,
-      author: userName,
-      color: userColor,
+      author: userNameRef.current,
+      color: userColorRef.current,
       text,
       createdAt: new Date().toISOString(),
     };
@@ -1697,18 +1682,16 @@ export default function App() {
       ...target,
       replies: [...target.replies, newReply],
     };
-    const nextComments = project.comments.map((c) => (c.id === commentId ? updated : c));
-    setProject({
-      ...project,
-      comments: nextComments,
-    });
+    const nextComments = proj.comments.map((c) => (c.id === commentId ? updated : c));
+    setProject({ ...proj, comments: nextComments });
     sendWs({ type: 'comment:update', comment: updated });
-    persistAtomicOp(project.id, { op: 'comment:reply', commentId, reply: newReply });
-  };
+    persistAtomicOp(proj.id, { op: 'comment:reply', commentId, reply: newReply });
+  }, [sendWs, persistAtomicOp]);
 
-  const handleToggleResolve = (commentId: string) => {
-    if (!project) return;
-    const target = project.comments.find((c) => c.id === commentId);
+  const handleToggleResolve = useCallback((commentId: string) => {
+    const proj = projectRef.current;
+    if (!proj) return;
+    const target = proj.comments.find((c) => c.id === commentId);
     if (!target) return;
     const updated: CommentThread = { ...target, resolved: !target.resolved };
     setProject((prev) => {
@@ -1719,14 +1702,14 @@ export default function App() {
       };
     });
     sendWs({ type: 'comment:update', comment: updated });
-    persistAtomicOp(project.id, {
+    persistAtomicOp(proj.id, {
       op: 'comment:resolve',
       commentId,
       resolved: updated.resolved,
     });
-  };
+  }, [sendWs, persistAtomicOp]);
 
-  const handleUpdateComment = (updated: CommentThread) => {
+  const handleUpdateComment = useCallback((updated: CommentThread) => {
     setProject((prev) => {
       if (!prev) return prev;
       return {
@@ -1735,7 +1718,7 @@ export default function App() {
       };
     });
     sendWs({ type: 'comment:update', comment: updated });
-    persistAtomicOp(projectId, {
+    persistAtomicOp(projectIdRef.current, {
       op: 'comment:update',
       commentId: updated.id,
       x: updated.x,
@@ -1746,7 +1729,7 @@ export default function App() {
       scrollY: updated.scrollY,
       tag: updated.tag ?? null,
     });
-  };
+  }, [sendWs, persistAtomicOp]);
 
   const handleDeleteComment = (commentId: string) => {
     if (!project) return;
@@ -1950,14 +1933,10 @@ export default function App() {
       return;
     }
     const rect = canvasRef.current.getBoundingClientRect();
-    const getFrameSpan = (f: WebFrame) =>
-      f.hasMobile ? f.width + (f.mobileWidth || 390) + 24 : f.width;
-    const getFrameTotalH = (f: WebFrame) =>
-      f.hasMobile ? Math.max(f.height, f.mobileHeight || 844) + 12 : f.height;
     const minX = Math.min(...project.frames.map((f) => f.x));
     const minY = Math.min(...project.frames.map((f) => f.y - 40));
-    const maxX = Math.max(...project.frames.map((f) => f.x + getFrameSpan(f)));
-    const maxY = Math.max(...project.frames.map((f) => f.y + getFrameTotalH(f)));
+    const maxX = Math.max(...project.frames.map((f) => f.x + getFrameSpan(f).w));
+    const maxY = Math.max(...project.frames.map((f) => f.y + getFrameSpan(f).h));
 
     const contentW = Math.max(1, maxX - minX);
     const contentH = Math.max(1, maxY - minY);
@@ -1978,6 +1957,7 @@ export default function App() {
       y: (rect.height - contentH * nextZoom) / 2 - minY * nextZoom,
     });
   };
+  fitToScreenRef.current = fitToScreen;
 
   const handleOpenContextMenu = (
     pos: { clientX: number; clientY: number },
@@ -2025,6 +2005,15 @@ export default function App() {
     return all;
   }, [project?.comments, canvasCommentsMode]);
 
+  const commentsByFrame = useMemo(() => {
+    const map: Record<string, CommentThread[]> = {};
+    for (const c of visibleCanvasComments) {
+      if (!map[c.frameId]) map[c.frameId] = [];
+      map[c.frameId].push(c);
+    }
+    return map;
+  }, [visibleCanvasComments]);
+
   const markMentionsAsSeen = (ids: string[]) => {
     const merged = Array.from(new Set([...seenMentionIds, ...ids]));
     setSeenMentionIds(merged);
@@ -2052,358 +2041,69 @@ export default function App() {
 
   return (
     <div className="flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden">
-      {/* Top Figma-style Header (single horizontal row, edge-to-edge, proportional auto-scale) */}
-      <header
-        ref={headerRef}
-        className="h-12 w-full bg-[#252525] border-b border-white/10 px-2 flex items-center shrink-0 z-30"
-      >
-        <div
-          style={{
-            transform: headerScale < 1 ? `scale(${headerScale})` : undefined,
-            transformOrigin: 'left center',
-            width: headerScale < 1 ? `${100 / headerScale}%` : '100%',
-          }}
-          className="flex items-center justify-between gap-3 whitespace-nowrap shrink-0"
-        >
-        <div ref={headerLeftRef} className="flex items-center gap-2 shrink-0">
-        {/* Brand */}
-        <div className="flex items-center gap-2 font-semibold text-sm text-white shrink-0 whitespace-nowrap">
-          <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shrink-0">
-            <Layers className="w-4 h-4 text-white" />
-          </div>
-          <span className="hidden sm:inline">WebCanvas</span>
-        </div>
-
-        <div className="h-4 w-px bg-white/10 shrink-0 hidden sm:block" />
-
-        {/* Project Name & ID (never squished) */}
-        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-          <input
-            type="text"
-            value={project?.name || ''}
-            onChange={(e) => {
-              const name = e.target.value;
-              setProject((p) => (p ? { ...p, name } : p));
-              setProjectsList((prev) =>
-                prev.map((p) => (p.id === projectId ? { ...p, name } : p)),
-              );
-              sendWs({ type: 'project:rename', name });
-            }}
-            onBlur={(e) => {
-              const trimmed = e.target.value.trim();
-              if (trimmed) {
-                handleRenameProject(projectId, trimmed);
-              }
-            }}
-            className="w-28 sm:w-36 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-medium text-white focus:outline-none shrink-0"
-          />
-          <span className="px-2 py-0.5 rounded bg-white/10 text-[11px] font-mono text-zinc-300 shrink-0 whitespace-nowrap">
-            ID: {projectId}
-          </span>
-        </div>
-
-        {/* Join / New Project */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (joinIdInput.trim()) {
-              switchProject(joinIdInput);
-              setJoinIdInput('');
+      <TopHeader
+        projectId={projectId}
+        projectName={project?.name || ''}
+        joinIdInput={joinIdInput}
+        userName={userName}
+        userColor={userColor}
+        selfClientId={identity.clientId}
+        presenceCount={presenceCount}
+        activePeers={activePeers}
+        followingPeerId={followingPeerId}
+        copiedLink={copiedLink}
+        zoom={zoom}
+        canvasTheme={canvasTheme}
+        soundEnabled={soundEnabled}
+        mentionNotifications={mentionNotifications}
+        unreadMentionsCount={unreadMentionsCount}
+        seenMentionIds={seenMentionIds}
+        onChangeProjectNameLocal={(name) => {
+          setProject((p) => (p ? { ...p, name } : p));
+          setProjectsList((prev) =>
+            prev.map((p) => (p.id === projectId ? { ...p, name } : p)),
+          );
+          sendWs({ type: 'project:rename', name });
+        }}
+        onCommitProjectName={(trimmed) => handleRenameProject(projectId, trimmed)}
+        onChangeJoinId={setJoinIdInput}
+        onSubmitJoinId={(id) => {
+          switchProject(id);
+          setJoinIdInput('');
+        }}
+        onCreateNewProject={handleCreateNewProject}
+        onOpenAddModal={() => setShowAddModal(true)}
+        onOpenIdentityModal={() => setShowIdentityModal(true)}
+        onToggleSound={() => {
+          const next = !soundEnabled;
+          setSoundEnabled(next);
+          try {
+            localStorage.setItem('webcanvas_sound_enabled', next ? '1' : '0');
+          } catch {
+            // ignore
+          }
+        }}
+        onMarkMentionsSeen={markMentionsAsSeen}
+        onFocusMentionComment={focusComment}
+        onToggleFollowPeer={toggleFollowPeer}
+        onCopyShareLink={handleCopyShareLink}
+        onZoomOut={() => setZoom((z) => Math.max(0.15, z - 0.1))}
+        onZoomIn={() => setZoom((z) => Math.min(2.5, z + 0.1))}
+        onFitToScreen={fitToScreen}
+        onOpenQuickSearch={() => setShowQuickSearch(true)}
+        onOpenShortcuts={() => setShowShortcutsModal(true)}
+        onToggleCanvasTheme={() => {
+          setCanvasTheme((prev) => {
+            const next = prev === 'dark' ? 'light' : 'dark';
+            try {
+              localStorage.setItem('webcanvas_canvas_theme', next);
+            } catch {
+              // ignore
             }
-          }}
-          className="flex items-center gap-1 shrink-0"
-        >
-          <input
-            type="text"
-            value={joinIdInput}
-            onChange={(e) => setJoinIdInput(e.target.value)}
-            placeholder="Ir a ID..."
-            className="w-24 bg-black/30 border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500 shrink-0"
-          />
-        </form>
-
-        <button
-          type="button"
-          onClick={handleCreateNewProject}
-          title="Crear nuevo proyecto con ID único"
-          className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 shrink-0 whitespace-nowrap cursor-pointer"
-        >
-          <FolderPlus className="w-3.5 h-3.5 shrink-0" />
-          <span>Nuevo</span>
-        </button>
-
-        {/* Add Web Page & Separate/Join Views */}
-        <button
-          type="button"
-          onClick={() => setShowAddModal(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5 shrink-0" />
-          <span>Agregar Web</span>
-        </button>
-
-        </div>
-
-        <div ref={headerRightRef} className="flex items-center gap-2 shrink-0">
-        {/* Collaborator profile button */}
-        <button
-          type="button"
-          onClick={() => setShowIdentityModal(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-xs shrink-0 whitespace-nowrap cursor-pointer"
-          title="Cambiar tu nombre y color de colaborador"
-        >
-          <span
-            className="w-2.5 h-2.5 rounded-full shrink-0"
-            style={{ backgroundColor: userColor }}
-          />
-          <span className="text-zinc-200 max-w-[110px] truncate">{userName}</span>
-        </button>
-
-        {/* Notifications Bell (Unread Mentions) */}
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowNotifications((v) => !v)}
-            className="relative flex items-center justify-center p-1.5 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-zinc-300 hover:text-white cursor-pointer"
-            title="Notificaciones de menciones"
-          >
-            <Bell className="w-3.5 h-3.5" />
-            {unreadMentionsCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-[10px] font-bold text-white flex items-center justify-center">
-                {unreadMentionsCount}
-              </span>
-            )}
-          </button>
-
-          {showNotifications && (
-            <div className="absolute right-0 top-9 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
-              <div className="flex items-center justify-between px-2 py-1.5 border-b border-white/10 mb-1 gap-2">
-                <span className="text-xs font-semibold text-white">
-                  Menciones ({mentionNotifications.length})
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !soundEnabled;
-                      setSoundEnabled(next);
-                      try {
-                        localStorage.setItem('webcanvas_sound_enabled', next ? '1' : '0');
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                    title={
-                      soundEnabled
-                        ? 'Desactivar sonido de notificaciones'
-                        : 'Activar sonido de notificaciones'
-                    }
-                    className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
-                      soundEnabled ? 'text-blue-400' : 'text-zinc-500'
-                    }`}
-                  >
-                    {soundEnabled ? (
-                      <Volume2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <VolumeX className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                  {unreadMentionsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        markMentionsAsSeen(mentionNotifications.map((c) => c.id))
-                      }
-                      className="text-[10px] text-blue-400 hover:underline cursor-pointer"
-                    >
-                      Marcar leídas
-                    </button>
-                  )}
-                </div>
-              </div>
-              {mentionNotifications.length === 0 ? (
-                <p className="text-xs text-zinc-500 text-center py-4 px-2">
-                  No tienes menciones pendientes con @{userName}.
-                </p>
-              ) : (
-                <div className="max-h-60 overflow-y-auto space-y-1">
-                  {mentionNotifications.map((c) => {
-                    const isUnread = !seenMentionIds.includes(c.id);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => {
-                          markMentionsAsSeen([c.id]);
-                          focusComment(c);
-                          setShowNotifications(false);
-                        }}
-                        className={`w-full text-left p-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                          isUnread
-                            ? 'bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40'
-                            : 'hover:bg-white/5'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-0.5">
-                          <span className="font-semibold text-white truncate">
-                            {c.author}
-                          </span>
-                          {isUnread && (
-                            <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-zinc-300 line-clamp-2">{c.text}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Collaborator Avatars + Presence Count */}
-        <div className="relative shrink-0 flex items-center gap-1">
-          {activePeers.length > 0 && (
-            <div className="flex items-center -space-x-1.5 mr-0.5">
-              {activePeers.slice(0, 4).map((peer) => {
-                const isSelf = peer.clientId === identity.clientId;
-                const isFollowing = followingPeerId === peer.clientId;
-                return (
-                  <button
-                    key={peer.clientId}
-                    type="button"
-                    onClick={() => toggleFollowPeer(peer.clientId)}
-                    style={{ backgroundColor: peer.color }}
-                    className={`w-6 h-6 rounded-full border-2 text-[9px] font-bold text-white flex items-center justify-center transition-transform ${
-                      isSelf
-                        ? 'border-[#252525] cursor-default'
-                        : isFollowing
-                          ? 'border-white ring-2 ring-blue-400 scale-110 cursor-pointer'
-                          : 'border-[#252525] hover:scale-110 cursor-pointer'
-                    }`}
-                    title={
-                      isSelf
-                        ? `${peer.name} (tú)`
-                        : isFollowing
-                          ? `Dejar de seguir a ${peer.name}`
-                          : `Seguir a ${peer.name} en tiempo real`
-                    }
-                  >
-                    {getAuthorInitials(peer.name)}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowPeersDropdown((v) => !v)}
-            className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-xs text-zinc-300 shrink-0 whitespace-nowrap cursor-pointer"
-            title="Personas conectadas en este proyecto"
-          >
-            <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>{presenceCount}</span>
-          </button>
-
-          {showPeersDropdown && (
-            <div className="absolute right-0 top-9 w-60 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
-              <div className="px-2 py-1 text-[11px] font-semibold text-zinc-400 border-b border-white/10 mb-1">
-                Conectados ahora ({presenceCount})
-              </div>
-              <div className="space-y-1 max-h-48 overflow-y-auto">
-                {(activePeers.length > 0
-                  ? activePeers
-                  : [{ clientId: identity.clientId, name: userName, color: userColor }]
-                ).map((peer) => {
-                  const isSelf = peer.clientId === identity.clientId;
-                  const isFollowing = followingPeerId === peer.clientId;
-                  return (
-                    <button
-                      key={peer.clientId}
-                      type="button"
-                      disabled={isSelf}
-                      onClick={() => toggleFollowPeer(peer.clientId)}
-                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors ${
-                        isSelf
-                          ? 'text-zinc-300 cursor-default'
-                          : isFollowing
-                            ? 'bg-blue-600/20 text-white cursor-pointer'
-                            : 'text-zinc-200 hover:bg-white/10 cursor-pointer'
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: peer.color }}
-                      />
-                      <span className="truncate flex-1">{peer.name}</span>
-                      {isSelf ? (
-                        <span className="text-[10px] text-zinc-500">(tú)</span>
-                      ) : isFollowing ? (
-                        <span className="text-[10px] text-blue-300 font-semibold">
-                          Siguiendo
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-zinc-500">Seguir</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Share */}
-        <button
-          type="button"
-          onClick={handleCopyShareLink}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
-        >
-          {copiedLink ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>¡Copiado!</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-              <span>Compartir</span>
-            </>
-          )}
-        </button>
-
-        {/* Zoom controls */}
-        <div className="flex items-center gap-1 bg-black/30 border border-white/10 rounded-lg px-1.5 py-0.5 text-xs shrink-0 whitespace-nowrap">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.15, z - 0.1))}
-            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <span className="w-11 text-center font-mono text-[11px]">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(2.5, z + 0.1))}
-            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={fitToScreen}
-            title="Ajustar todo en pantalla (Fit to Screen)"
-            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        </div>
-        </div>
-      </header>
+            return next;
+          });
+        }}
+      />
 
       {/* Main Workspace: Left Frames Sidebar + Infinite Canvas + Right Comment Sidebar */}
       <div className="flex flex-1 min-h-0 relative">
@@ -2417,6 +2117,7 @@ export default function App() {
             projectsList={projectsList}
             onSelectFrame={handleSelectFrame}
             onFocusFrame={focusFrame}
+            onZoomToFrame={zoomToFrame}
             onContextMenuFrame={handleOpenContextMenu}
             onDuplicateFrame={handleDuplicateFrame}
             onDeleteFrame={handleDeleteFrame}
@@ -2440,7 +2141,9 @@ export default function App() {
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
-          className={`flex-1 relative overflow-hidden canvas-dots ${
+          className={`flex-1 relative overflow-hidden ${
+            canvasTheme === 'light' ? 'bg-[#e5e7eb]' : 'canvas-dots'
+          } ${
             effectiveTool === 'hand'
               ? 'cursor-grab active:cursor-grabbing'
               : effectiveTool === 'comment'
@@ -2450,6 +2153,10 @@ export default function App() {
           style={{
             backgroundPosition: `${pan.x}px ${pan.y}px`,
             backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
+            backgroundImage:
+              canvasTheme === 'light'
+                ? 'radial-gradient(circle, rgba(15, 23, 42, 0.18) 1px, transparent 1px)'
+                : undefined,
           }}
         >
           {/* Transformed World Layer */}
@@ -2464,74 +2171,29 @@ export default function App() {
               const members = (project?.frames || []).filter((f) =>
                 group.frameIds.includes(f.id),
               );
-              if (members.length < 2) return null;
-              const minX = Math.min(...members.map((f) => f.x));
-              const minY = Math.min(...members.map((f) => f.y));
-              const maxX = Math.max(
-                ...members.map((f) => f.x + getFrameSpan(f).w),
+              const memberComments = (project?.comments || []).filter((c) =>
+                group.frameIds.includes(c.frameId),
               );
-              const maxY = Math.max(
-                ...members.map((f) => f.y + getFrameSpan(f).h),
-              );
-              const padX = 24;
-              const padTop = 60;
-              const padBottom = 24;
-
+              const openCount = memberComments.filter((c) => !c.resolved).length;
+              const resolvedCount = memberComments.filter((c) => c.resolved).length;
               return (
-                <div
+                <FrameGroupBox
                   key={group.id}
-                  onPointerDown={(e) => handleGroupHeaderPointerDown(group, e)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
+                  group={group}
+                  members={members}
+                  openCommentsCount={openCount}
+                  resolvedCommentsCount={resolvedCount}
+                  getFrameSpan={getFrameSpan}
+                  onPointerDownHeader={handleGroupHeaderPointerDown}
+                  onContextMenuGroup={(groupId, x, y) => {
                     setContextMenu(null);
-                    setGroupContextMenu({
-                      groupId: group.id,
-                      x: e.clientX,
-                      y: e.clientY,
-                    });
+                    setGroupContextMenu({ groupId, x, y });
                   }}
-                  style={{
-                    left: minX - padX,
-                    top: minY - padTop,
-                    width: maxX - minX + padX * 2,
-                    height: maxY - minY + padTop + padBottom,
-                  }}
-                  className="absolute z-0 rounded-2xl border-2 border-dashed border-blue-400/50 bg-blue-500/[0.04] cursor-move"
-                >
-                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-blue-400/25 bg-[#252525]/90 rounded-t-2xl cursor-move">
-                    <div
-                      className="flex items-center gap-2 min-w-0"
-                      onPointerDown={(e) => e.stopPropagation()}
-                    >
-                      <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                      <input
-                        type="text"
-                        value={group.name}
-                        onChange={(e) => handleRenameGroup(group.id, e.target.value)}
-                        onBlur={() => commitRenameGroup(group.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            (e.target as HTMLInputElement).blur();
-                          }
-                        }}
-                        className="bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-1.5 py-0.5 text-xs font-semibold text-white focus:outline-none w-36"
-                      />
-                      <span className="text-[11px] text-zinc-400 shrink-0">
-                        {members.length} páginas
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => handleUngroup(group.id)}
-                      title="Desagrupar y devolver páginas a su estado original"
-                      className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-red-500/20 text-zinc-200 hover:text-red-300 text-[11px] font-medium cursor-pointer shrink-0"
-                    >
-                      Desagrupar
-                    </button>
-                  </div>
-                </div>
+                  onRenameGroup={handleRenameGroup}
+                  onCommitRenameGroup={commitRenameGroup}
+                  onSetGroupColor={handleSetGroupColor}
+                  onUngroup={handleUngroup}
+                />
               );
             })}
 
@@ -2539,7 +2201,7 @@ export default function App() {
               <WebFrameCard
                 key={frame.id}
                 frame={frame}
-                comments={visibleCanvasComments.filter((c) => c.frameId === frame.id)}
+                comments={commentsByFrame[frame.id] || EMPTY_COMMENTS}
                 tool={effectiveTool}
                 zoom={zoom}
                 isSelected={selectedFrameIds.includes(frame.id)}
@@ -2560,10 +2222,7 @@ export default function App() {
                 canMergeViews={canMergeFrameViews(frame)}
                 onToggleSeparateViews={handleToggleFrameViews}
                 onSelectComment={setActiveCommentId}
-                onCreateDraftPin={(frameId, x, y, width, height, viewport, scrollX, scrollY) => {
-                  setActiveCommentId(null);
-                  setDraftPin({ frameId, x, y, width, height, viewport, scrollX, scrollY });
-                }}
+                onCreateDraftPin={handleCreateDraftPin}
                 onSubmitDraftComment={handleSubmitDraftComment}
                 onCancelDraft={handleCancelDraft}
                 onReplyComment={handleReplyComment}
@@ -2658,7 +2317,11 @@ export default function App() {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setLeftSidebarOpen(true)}
               title="Expandir panel de Pages y Proyectos"
-              className="hidden lg:flex absolute top-3 left-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252525]/95 border border-white/15 text-xs text-zinc-200 hover:text-white hover:bg-[#333] shadow-lg cursor-pointer"
+              className={`hidden lg:flex absolute top-3 left-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs shadow-lg cursor-pointer ${
+                canvasTheme === 'light'
+                  ? 'bg-white/95 border-slate-300 text-slate-700 hover:bg-slate-50'
+                  : 'bg-[#252525]/95 border-white/15 text-zinc-200 hover:text-white hover:bg-[#333]'
+              }`}
             >
               <PanelLeftOpen className="w-3.5 h-3.5 text-blue-400" />
               <span>Pages</span>
@@ -2670,7 +2333,11 @@ export default function App() {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setRightSidebarOpen(true)}
               title="Expandir panel de Comentarios"
-              className="flex absolute top-3 right-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252525]/95 border border-white/15 text-xs text-zinc-200 hover:text-white hover:bg-[#333] shadow-lg cursor-pointer"
+              className={`flex absolute top-3 right-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs shadow-lg cursor-pointer ${
+                canvasTheme === 'light'
+                  ? 'bg-white/95 border-slate-300 text-slate-700 hover:bg-slate-50'
+                  : 'bg-[#252525]/95 border-white/15 text-zinc-200 hover:text-white hover:bg-[#333]'
+              }`}
             >
               <PanelRightOpen className="w-3.5 h-3.5 text-blue-400" />
               <span>Comentarios ({project?.comments.length || 0})</span>
@@ -2705,34 +2372,63 @@ export default function App() {
             );
           })()}
 
+          {/* Interactive Canvas Minimap (bottom-left) */}
+          {project && (
+            <CanvasMinimap
+              frames={project.frames}
+              groups={project.groups}
+              selectedFrameIds={selectedFrameIds}
+              pan={pan}
+              zoom={zoom}
+              viewportSize={canvasViewportSize}
+              canvasTheme={canvasTheme}
+              getFrameSpan={getFrameSpan}
+              onPanToWorld={(wx, wy) => {
+                if (followingPeerId) setFollowingPeerId(null);
+                setPan({
+                  x: Math.round(canvasViewportSize.width / 2 - wx * zoom),
+                  y: Math.round(canvasViewportSize.height / 2 - wy * zoom),
+                });
+              }}
+            />
+          )}
+
           {/* Figma-style Floating Bottom Toolbar */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 p-1.5 rounded-2xl bg-[#252525]/95 border border-white/15 shadow-2xl backdrop-blur-md"
+            className={`absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 p-1.5 rounded-2xl border shadow-2xl backdrop-blur-md ${
+              canvasTheme === 'light'
+                ? 'bg-white/95 border-slate-300 text-slate-800'
+                : 'bg-[#252525]/95 border-white/15 text-white'
+            }`}
           >
             <ToolButton
               active={effectiveTool === 'select'}
               onClick={() => selectTool('select')}
               label="Mover / Seleccionar (V)"
               icon={<MousePointer className="w-4 h-4" />}
+              light={canvasTheme === 'light'}
             />
             <ToolButton
               active={effectiveTool === 'hand'}
               onClick={() => selectTool('hand')}
               label="Mano / Mover canvas (H o Espacio)"
               icon={<Hand className="w-4 h-4" />}
+              light={canvasTheme === 'light'}
             />
             <ToolButton
               active={effectiveTool === 'comment'}
               onClick={() => selectTool('comment')}
               label="Comentar en web (C)"
               icon={<MessageSquare className="w-4 h-4" />}
+              light={canvasTheme === 'light'}
             />
             <div className="w-px h-5 bg-white/10 mx-1" />
             <ToolButton
               active={canvasCommentsMode !== 'all'}
               onClick={cycleCanvasCommentsMode}
               label="Visibilidad de pines en canvas (Todos / Sin resueltos / Ocultos)"
+              light={canvasTheme === 'light'}
               icon={
                 canvasCommentsMode === 'hidden' ? (
                   <EyeOff className="w-4 h-4" />
@@ -2768,10 +2464,19 @@ export default function App() {
               onPointerDown={(e) => e.stopPropagation()}
               className="absolute bottom-5 right-5 z-40 flex flex-col gap-2 w-72 pointer-events-auto"
             >
+              {liveToasts.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setLiveToasts([])}
+                  className="self-end px-2 py-0.5 rounded-full bg-[#252525]/95 border border-white/15 text-[10px] text-zinc-300 hover:text-white hover:bg-[#333] shadow cursor-pointer"
+                >
+                  Limpiar todos ({liveToasts.length})
+                </button>
+              )}
               {liveToasts.map((toast) => (
                 <div
                   key={toast.id}
-                  className="bg-[#252525]/95 border border-white/15 rounded-xl shadow-2xl p-2.5 backdrop-blur-md flex items-start gap-2.5 text-xs"
+                  className="bg-[#252525]/95 border border-white/15 rounded-xl shadow-2xl p-2.5 backdrop-blur-md flex items-start gap-2.5 text-xs transition-all duration-150"
                 >
                   <span
                     className="w-6 h-6 rounded-full text-[10px] font-bold text-white flex items-center justify-center shrink-0 mt-0.5"
@@ -2840,109 +2545,109 @@ export default function App() {
         <AddFrameModal onClose={() => setShowAddModal(false)} onAdd={handleAddFrame} />
       )}
 
-      {contextMenu && contextMenuFrame && (() => {
-        const frameGroup = (project?.groups || []).find((g) =>
-          g.frameIds.includes(contextMenuFrame.id),
-        );
-        const existingGroups = project?.groups || [];
-        const freeSelectedCount = selectedFrameIds.filter(
-          (id) => !existingGroups.some((g) => g.frameIds.includes(id)),
-        ).length;
-        return (
-          <PageContextMenu
-            frame={contextMenuFrame}
-            x={contextMenu.x}
-            y={contextMenu.y}
-            onClose={() => setContextMenu(null)}
-            groupName={frameGroup?.name}
-            onUngroup={
-              frameGroup ? () => handleUngroup(frameGroup.id) : undefined
-            }
-            canGroupCount={freeSelectedCount >= 2 ? freeSelectedCount : undefined}
-            onGroupSelected={
-              freeSelectedCount >= 2 ? handleGroupSelectedFrames : undefined
-            }
-          onComment={() => {
-            setSelectedFrameId(contextMenuFrame.id);
-            if (contextMenu.localPos) {
-              setActiveCommentId(null);
-              setDraftPin({
-                frameId: contextMenuFrame.id,
-                x: contextMenu.localPos.x,
-                y: contextMenu.localPos.y,
-                viewport: contextMenu.localPos.viewport,
-                scrollX: contextMenu.localPos.scrollX,
-                scrollY: contextMenu.localPos.scrollY,
-              });
-            } else {
-              setTool('comment');
-            }
-          }}
-          onReload={() =>
-            setReloadTokens((prev) => ({
-              ...prev,
-              [contextMenuFrame.id]: (prev[contextMenuFrame.id] || 0) + 1,
-            }))
+      <CanvasContextMenus
+        contextMenu={contextMenu}
+        contextMenuFrame={contextMenuFrame}
+        groupContextMenu={groupContextMenu}
+        groups={project?.groups || []}
+        selectedFrameIds={selectedFrameIds}
+        onClosePageMenu={() => setContextMenu(null)}
+        onCloseGroupMenu={() => setGroupContextMenu(null)}
+        onCommentOnFrame={() => {
+          if (!contextMenuFrame || !contextMenu) return;
+          setSelectedFrameId(contextMenuFrame.id);
+          if (contextMenu.localPos) {
+            setActiveCommentId(null);
+            setDraftPin({
+              frameId: contextMenuFrame.id,
+              x: contextMenu.localPos.x,
+              y: contextMenu.localPos.y,
+              viewport: contextMenu.localPos.viewport,
+              scrollX: contextMenu.localPos.scrollX,
+              scrollY: contextMenu.localPos.scrollY,
+            });
+          } else {
+            setTool('comment');
           }
-          onToggleMobile={() =>
-            handleUpdateFrame({
-              ...contextMenuFrame,
-              hasMobile: !contextMenuFrame.hasMobile,
-              mobileWidth: contextMenuFrame.mobileWidth || 390,
-              mobileHeight: contextMenuFrame.mobileHeight || 844,
-            })
-          }
-          onDuplicate={() =>
-            handleDuplicateFrame(
-              contextMenuFrame,
-              contextMenuFrame.preset === 'custom' ? 'desktop' : contextMenuFrame.preset,
-            )
-          }
-          onDelete={() => {
-            handleDeleteFrame(contextMenuFrame.id);
-            setSelectedFrameId(null);
-          }}
-        />
-        );
-      })()}
+        }}
+        onReloadFrame={(fid) =>
+          setReloadTokens((prev) => ({
+            ...prev,
+            [fid]: (prev[fid] || 0) + 1,
+          }))
+        }
+        onUpdateFrame={handleUpdateFrame}
+        onDuplicateFrame={(f) =>
+          handleDuplicateFrame(
+            f,
+            f.preset === 'custom' ? 'desktop' : f.preset,
+          )
+        }
+        onDeleteFrame={(fid) => {
+          handleDeleteFrame(fid);
+          setSelectedFrameId(null);
+        }}
+        onGroupSelected={handleGroupSelectedFrames}
+        onUngroup={handleUngroup}
+        otherProjects={projectsList.filter((p) => p.id !== projectId)}
+        onCopyFrameToProject={handleCopyFrameToProject}
+        onCopyGroupToProject={handleCopyGroupToProject}
+      />
 
-      {groupContextMenu && (() => {
-        const targetGroup = (project?.groups || []).find(
-          (g) => g.id === groupContextMenu.groupId,
-        );
-        if (!targetGroup) return null;
-        const left =
-          groupContextMenu.x + 210 <= window.innerWidth
-            ? groupContextMenu.x + 2
-            : Math.max(6, groupContextMenu.x - 212);
-        const top =
-          groupContextMenu.y + 84 <= window.innerHeight
-            ? groupContextMenu.y + 2
-            : Math.max(6, groupContextMenu.y - 86);
-        return (
-          <div
-            style={{ left, top }}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            className="fixed z-50 w-[210px] bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1.5 text-xs text-zinc-200 select-none"
-          >
-            <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400 truncate border-b border-white/10 mb-1">
-              {targetGroup.name}
-            </div>
+      {actionToast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs font-medium shadow-2xl backdrop-blur-md transition-all duration-200 ${
+            actionToast.targetProjectId ? 'pointer-events-auto' : 'pointer-events-none'
+          } ${
+            actionToast.kind === 'error'
+              ? 'bg-red-950/90 border-red-500/35 text-red-100'
+              : actionToast.kind === 'info'
+                ? 'bg-[#1E2433]/95 border-blue-400/35 text-blue-50'
+                : 'bg-[#1B2A24]/95 border-emerald-400/35 text-emerald-50'
+          }`}
+        >
+          {actionToast.kind === 'error' ? (
+            <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+          ) : actionToast.kind === 'info' ? (
+            <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          )}
+          <span>{actionToast.message}</span>
+          {actionToast.targetProjectId && (
             <button
               type="button"
               onClick={() => {
-                handleUngroup(targetGroup.id);
-                setGroupContextMenu(null);
+                const targetId = actionToast.targetProjectId;
+                if (actionToastTimerRef.current !== null) {
+                  window.clearTimeout(actionToastTimerRef.current);
+                  actionToastTimerRef.current = null;
+                }
+                setActionToast(null);
+                if (targetId) switchProject(targetId);
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-left cursor-pointer text-amber-300"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/35 text-emerald-200 hover:text-white text-[11px] font-semibold cursor-pointer transition-colors shrink-0"
             >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Desagrupar</span>
+              <span>Ir al proyecto</span>
+              <ArrowRight className="w-3 h-3" />
             </button>
-          </div>
-        );
-      })()}
+          )}
+        </div>
+      )}
+
+      {showShortcutsModal && (
+        <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />
+      )}
+      {showQuickSearch && project && (
+        <QuickSearchModal
+          frames={project.frames}
+          comments={project.comments}
+          onSelectFrame={focusFrame}
+          onSelectComment={focusComment}
+          onClose={() => setShowQuickSearch(false)}
+        />
+      )}
       {showIdentityModal && (
         <WelcomeIdentityModal
           initialName={userName}
@@ -2976,9 +2681,17 @@ interface ToolButtonProps {
   label: string;
   icon: React.ReactNode;
   text?: string;
+  light?: boolean;
 }
 
-const ToolButton: React.FC<ToolButtonProps> = ({ active, onClick, label, icon, text }) => (
+const ToolButton: React.FC<ToolButtonProps> = ({
+  active,
+  onClick,
+  label,
+  icon,
+  text,
+  light = false,
+}) => (
   <button
     type="button"
     onClick={onClick}
@@ -2986,7 +2699,9 @@ const ToolButton: React.FC<ToolButtonProps> = ({ active, onClick, label, icon, t
     className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
       active
         ? 'bg-blue-600 text-white shadow'
-        : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+        : light
+          ? 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+          : 'text-zinc-300 hover:bg-white/10 hover:text-white'
     }`}
   >
     {icon}

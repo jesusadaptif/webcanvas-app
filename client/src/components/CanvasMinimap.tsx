@@ -1,0 +1,220 @@
+import React, { useState } from 'react';
+import { Map as MapIcon, Minus } from 'lucide-react';
+import type { WebFrame, WebFrameGroup } from '../types';
+
+interface CanvasMinimapProps {
+  frames: WebFrame[];
+  groups?: WebFrameGroup[];
+  selectedFrameIds: string[];
+  pan: { x: number; y: number };
+  zoom: number;
+  viewportSize: { width: number; height: number };
+  canvasTheme?: 'dark' | 'light';
+  getFrameSpan: (f: WebFrame) => { w: number; h: number };
+  onPanToWorld: (worldX: number, worldY: number) => void;
+}
+
+export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
+  frames,
+  groups = [],
+  selectedFrameIds,
+  pan,
+  zoom,
+  viewportSize,
+  canvasTheme = 'dark',
+  getFrameSpan,
+  onPanToWorld,
+}) => {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('webcanvas_minimap_collapsed');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const setMinimapCollapsed = (next: boolean) => {
+    setCollapsed(next);
+    try {
+      localStorage.setItem('webcanvas_minimap_collapsed', String(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  if (frames.length === 0) return null;
+
+  const isLight = canvasTheme === 'light';
+
+  const mapW = 168;
+  const mapH = 112;
+  const pad = 160;
+
+  const viewWorldX = -pan.x / zoom;
+  const viewWorldY = -pan.y / zoom;
+  const viewWorldW = viewportSize.width / zoom;
+  const viewWorldH = viewportSize.height / zoom;
+
+  const minX = Math.min(...frames.map((f) => f.x), viewWorldX) - pad;
+  const minY = Math.min(...frames.map((f) => f.y), viewWorldY) - pad;
+  const maxX =
+    Math.max(
+      ...frames.map((f) => f.x + getFrameSpan(f).w),
+      viewWorldX + viewWorldW,
+    ) + pad;
+  const maxY =
+    Math.max(
+      ...frames.map((f) => f.y + getFrameSpan(f).h),
+      viewWorldY + viewWorldH,
+    ) + pad;
+
+  const worldW = Math.max(1, maxX - minX);
+  const worldH = Math.max(1, maxY - minY);
+  const scale = Math.min((mapW - 12) / worldW, (mapH - 12) / worldH);
+  const offsetX = (mapW - worldW * scale) / 2;
+  const offsetY = (mapH - worldH * scale) / 2;
+
+  const toMapX = (wx: number) => offsetX + (wx - minX) * scale;
+  const toMapY = (wy: number) => offsetY + (wy - minY) * scale;
+
+  const handlePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const el = e.currentTarget;
+    const moveToClient = (clientX: number, clientY: number) => {
+      const rect = el.getBoundingClientRect();
+      const mx = clientX - rect.left;
+      const my = clientY - rect.top;
+      const wx = minX + (mx - offsetX) / scale;
+      const wy = minY + (my - offsetY) / scale;
+      onPanToWorld(wx, wy);
+    };
+
+    moveToClient(e.clientX, e.clientY);
+
+    const onMove = (ev: PointerEvent) => moveToClient(ev.clientX, ev.clientY);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (
+    <div className="hidden sm:block absolute bottom-5 left-5 z-30">
+      <button
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => setMinimapCollapsed(false)}
+        title="Mostrar minimap del canvas"
+        aria-hidden={!collapsed}
+        tabIndex={collapsed ? 0 : -1}
+        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium cursor-pointer transition-all duration-200 ease-out origin-bottom-left ${
+          collapsed
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-90 pointer-events-none'
+        } ${
+          isLight
+            ? 'bg-white/95 border-slate-300 text-slate-700 hover:bg-slate-50'
+            : 'bg-[#252525]/90 border-white/15 text-zinc-200 hover:bg-[#333]'
+        }`}
+      >
+        <MapIcon className="w-3.5 h-3.5 text-blue-400" />
+        <span>Mapa</span>
+      </button>
+
+      <div
+        onPointerDown={handlePointer}
+        title="Minimap del canvas (clic o arrastra para navegar)"
+        aria-hidden={collapsed}
+        style={{ width: mapW, height: mapH }}
+        className={`absolute bottom-0 left-0 rounded-xl border shadow-2xl backdrop-blur-md overflow-hidden cursor-crosshair select-none transition-all duration-200 ease-out origin-bottom-left ${
+          collapsed
+            ? 'opacity-0 scale-90 pointer-events-none'
+            : 'opacity-100 scale-100 pointer-events-auto'
+        } ${
+          isLight
+            ? 'bg-white/92 border-slate-300'
+            : 'bg-[#252525]/90 border-white/15'
+        }`}
+      >
+      <button
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          setMinimapCollapsed(true);
+        }}
+        title="Ocultar minimap"
+        className={`absolute top-1 right-1 z-20 p-0.5 rounded cursor-pointer ${
+          isLight
+            ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
+            : 'text-zinc-400 hover:text-white hover:bg-white/10'
+        }`}
+      >
+        <Minus className="w-3 h-3" />
+      </button>
+      {/* Group boxes */}
+      {groups.map((g) => {
+        const members = frames.filter((f) => g.frameIds.includes(f.id));
+        if (members.length < 2) return null;
+        const gx1 = Math.min(...members.map((f) => f.x)) - 24;
+        const gy1 = Math.min(...members.map((f) => f.y)) - 60;
+        const gx2 = Math.max(...members.map((f) => f.x + getFrameSpan(f).w)) + 24;
+        const gy2 = Math.max(...members.map((f) => f.y + getFrameSpan(f).h)) + 24;
+        const groupHex = g.color || '#60a5fa';
+        return (
+          <div
+            key={g.id}
+            style={{
+              left: toMapX(gx1),
+              top: toMapY(gy1),
+              width: Math.max(4, (gx2 - gx1) * scale),
+              height: Math.max(4, (gy2 - gy1) * scale),
+              borderColor: `${groupHex}88`,
+              backgroundColor: `${groupHex}1a`,
+            }}
+            className="absolute rounded-sm border border-dashed pointer-events-none"
+          />
+        );
+      })}
+
+      {/* Frame boxes */}
+      {frames.map((f) => {
+        const span = getFrameSpan(f);
+        const isSel = selectedFrameIds.includes(f.id);
+        return (
+          <div
+            key={f.id}
+            style={{
+              left: toMapX(f.x),
+              top: toMapY(f.y),
+              width: Math.max(4, span.w * scale),
+              height: Math.max(3, span.h * scale),
+            }}
+            className={`absolute rounded-[2px] pointer-events-none ${
+              isSel
+                ? 'bg-blue-500/80 border border-blue-200'
+                : isLight
+                  ? 'bg-slate-400/60 border border-slate-500/40'
+                  : 'bg-zinc-400/50 border border-white/20'
+            }`}
+          />
+        );
+      })}
+
+      {/* Current viewport rectangle */}
+      <div
+        style={{
+          left: toMapX(viewWorldX),
+          top: toMapY(viewWorldY),
+          width: Math.max(8, viewWorldW * scale),
+          height: Math.max(6, viewWorldH * scale),
+        }}
+        className="absolute rounded-[2px] border border-blue-400 bg-blue-500/15 pointer-events-none"
+      />
+      </div>
+    </div>
+  );
+};
