@@ -58,8 +58,9 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   onCollapse,
 }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'resolved'>('open');
-  const [tagFilter, setTagFilter] = useState<CommentTag | 'all'>('all');
-  const [authorFilter, setAuthorFilter] = useState<string>('all');
+  const [tagFilters, setTagFilters] = useState<CommentTag[]>([]);
+  const [selectedAuthors, setSelectedAuthors] = useState<string[]>([]);
+  const [showAuthorsMenu, setShowAuthorsMenu] = useState(false);
   const [onlyMyMentions, setOnlyMyMentions] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
   const [collapsedFrames, setCollapsedFrames] = useState<Record<string, boolean>>({});
@@ -69,11 +70,25 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
     commentMentionsUser(c, currentUserName),
   ).length;
 
+  const toggleTagFilter = (tag: CommentTag) => {
+    setTagFilters((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  };
+
+  const toggleAuthorFilter = (author: string) => {
+    setSelectedAuthors((prev) =>
+      prev.includes(author) ? prev.filter((a) => a !== author) : [...prev, author],
+    );
+  };
+
   const filtered = comments.filter((c) => {
     const matchesStatus =
       filter === 'all' ? true : filter === 'open' ? !c.resolved : c.resolved;
-    const matchesTag = tagFilter === 'all' || c.tag === tagFilter;
-    const matchesAuthor = authorFilter === 'all' || c.author === authorFilter;
+    const matchesTag =
+      tagFilters.length === 0 || (c.tag ? tagFilters.includes(c.tag) : false);
+    const matchesAuthor =
+      selectedAuthors.length === 0 || selectedAuthors.includes(c.author);
     const matchesMention = !onlyMyMentions || commentMentionsUser(c, currentUserName);
     return matchesStatus && matchesTag && matchesAuthor && matchesMention;
   });
@@ -129,16 +144,18 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
     groupedEntries.length > 0 &&
     groupedEntries.every(([fid]) => Boolean(collapsedFrames[fid]));
 
-  const hasActiveFilters =
-    filter !== 'open' ||
-    tagFilter !== 'all' ||
-    authorFilter !== 'all' ||
-    onlyMyMentions;
+  const activeFilterCount =
+    (filter !== 'open' ? 1 : 0) +
+    tagFilters.length +
+    selectedAuthors.length +
+    (onlyMyMentions ? 1 : 0);
+  const hasActiveFilters = activeFilterCount > 0;
 
   const clearAllFilters = () => {
     setFilter('open');
-    setTagFilter('all');
-    setAuthorFilter('all');
+    setTagFilters([]);
+    setSelectedAuthors([]);
+    setShowAuthorsMenu(false);
     setOnlyMyMentions(false);
   };
 
@@ -264,18 +281,57 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             </button>
 
             {authors.length > 0 && (
-              <select
-                value={authorFilter}
-                onChange={(e) => setAuthorFilter(e.target.value)}
-                className="flex-1 min-w-0 bg-[#1e1e1e] border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="all">Todos ({comments.length})</option>
-                {authors.map((author) => (
-                  <option key={author} value={author}>
-                    {author} ({comments.filter((c) => c.author === author).length})
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setShowAuthorsMenu((v) => !v)}
+                  className={`w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md border text-[11px] cursor-pointer transition-colors ${
+                    selectedAuthors.length > 0
+                      ? 'bg-blue-600/20 border-blue-500/60 text-blue-200'
+                      : 'bg-[#1e1e1e] border-white/10 text-zinc-200 hover:border-white/25'
+                  }`}
+                >
+                  <span className="truncate">
+                    {selectedAuthors.length === 0
+                      ? `Personas (${authors.length})`
+                      : selectedAuthors.length === 1
+                        ? selectedAuthors[0]
+                        : `${selectedAuthors.length} personas`}
+                  </span>
+                  <ChevronDown className="w-3 h-3 shrink-0 text-zinc-400" />
+                </button>
+                {showAuthorsMenu && (
+                  <div className="absolute right-0 top-full mt-1 w-48 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1.5 z-40 space-y-0.5 max-h-48 overflow-y-auto">
+                    {authors.map((author) => {
+                      const checked = selectedAuthors.includes(author);
+                      const count = comments.filter((c) => c.author === author).length;
+                      return (
+                        <label
+                          key={author}
+                          className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[11px] cursor-pointer transition-colors ${
+                            checked
+                              ? 'bg-blue-500/15 text-blue-200'
+                              : 'text-zinc-200 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleAuthorFilter(author)}
+                              className="rounded border-white/25 bg-black/40 accent-blue-500 cursor-pointer"
+                            />
+                            <span className="truncate">{author}</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                            {count}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
@@ -283,9 +339,9 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             <div className="flex flex-wrap items-center gap-1 min-w-0">
               <button
                 type="button"
-                onClick={() => setTagFilter('all')}
+                onClick={() => setTagFilters([])}
                 className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
-                  tagFilter === 'all'
+                  tagFilters.length === 0
                     ? 'bg-white/15 border-white/30 text-white'
                     : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
                 }`}
@@ -293,12 +349,13 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                 Todas
               </button>
               {COMMENT_TAGS.map((t) => {
-                const active = tagFilter === t.id;
+                const active = tagFilters.includes(t.id);
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setTagFilter(active ? 'all' : t.id)}
+                    onClick={() => toggleTagFilter(t.id)}
+                    aria-pressed={active}
                     className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
                       active
                         ? t.activeClass
@@ -332,7 +389,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
               className="w-full flex items-center justify-center gap-1 py-1 rounded-md border border-white/10 bg-white/[0.04] hover:bg-white/10 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer transition-colors"
             >
               <X className="w-3 h-3" />
-              <span>Limpiar filtros</span>
+              <span>Limpiar filtros ({activeFilterCount})</span>
             </button>
           )}
         </div>
