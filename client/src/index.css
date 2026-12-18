@@ -1,7 +1,165 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+
+  /* Typography tokens */
+  --wc-title-size: 12px;
+  --wc-section-title-size: 11px;
+  --wc-body-size: 12px;
+  --wc-meta-size: 10px;
+
+  /* Radius tokens */
+  --wc-radius-outer: 16px;
+  --wc-radius-card: 12px;
+  --wc-radius-control: 8px;
+
+  /* Brand / Accent tokens */
+  --wc-accent: #2563eb;
+  --wc-accent-hover: #3b82f6;
+
+  /* Button tokens */
+  --wc-btn-pad-x: 12px;
+  --wc-btn-pad-y: 6px;
+
+  /* Scrollbar tokens (always dark mode across the entire app) */
+  --wc-scrollbar-track: transparent;
+  --wc-scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --wc-scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
+
+  /* Default dark theme color tokens */
+  --wc-canvas-bg: #1e1e1e;
+  --wc-grid-line: rgba(255, 255, 255, 0.055);
+  --wc-surface-panel: #252525;
+  --wc-surface-frame: #18181b;
+  --wc-border-subtle: rgba(255, 255, 255, 0.1);
+  --wc-text-primary: #f4f4f5;
+  --wc-text-secondary: #a1a1aa;
+}
+
+.theme-dark {
+  --wc-canvas-bg: #1e1e1e;
+  --wc-grid-line: rgba(255, 255, 255, 0.055);
+  --wc-surface-panel: #252525;
+  --wc-surface-frame: #18181b;
+  --wc-border-subtle: rgba(255, 255, 255, 0.1);
+  --wc-text-primary: #f4f4f5;
+  --wc-text-secondary: #a1a1aa;
+}
+
+.theme-light {
+  --wc-canvas-bg: #e5e7eb;
+  --wc-grid-line: rgba(15, 23, 42, 0.075);
+  --wc-surface-panel: #252525;
+  --wc-surface-frame: #18181b;
+  --wc-border-subtle: rgba(255, 255, 255, 0.1);
+  --wc-text-primary: #f4f4f5;
+  --wc-text-secondary: #a1a1aa;
+}
+
+.wc-panel-title {
+  font-size: var(--wc-title-size);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--wc-text-primary);
+}
+
+.wc-section-title {
+  font-size: var(--wc-section-title-size);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--wc-text-secondary);
+}
+
+.wc-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--wc-btn-pad-y) var(--wc-btn-pad-x);
+  border-radius: var(--wc-radius-control);
+  font-size: var(--wc-body-size);
+  font-weight: 600;
+  background-color: var(--wc-accent);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.wc-btn-primary:hover:not(:disabled) {
+  background-color: var(--wc-accent-hover);
+}
+
+.wc-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.wc-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--wc-btn-pad-y) var(--wc-btn-pad-x);
+  border-radius: var(--wc-radius-control);
+  font-size: var(--wc-body-size);
+  font-weight: 500;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--wc-border-subtle);
+  color: #e4e4e7;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.wc-btn-secondary:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.wc-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border-radius: var(--wc-radius-control);
+  color: var(--wc-text-secondary);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.wc-btn-icon:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
 * {
   box-sizing: border-box;
+  scrollbar-color: var(--wc-scrollbar-thumb) var(--wc-scrollbar-track);
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--wc-scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--wc-scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--wc-scrollbar-thumb-hover);
 }
 
 html,
@@ -12,10 +170,13 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #1e1e1e;
+  background-color: var(--wc-surface-frame);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.canvas-dots {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+/* Figma-style pixel grid driven by theme token --wc-grid-line */
+.canvas-pixel-grid {
+  background-image:
+    linear-gradient(to right, var(--wc-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wc-grid-line) 1px, transparent 1px);
 }

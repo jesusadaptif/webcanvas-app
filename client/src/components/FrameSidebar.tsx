@@ -113,9 +113,22 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
 
   return (
     <aside className="w-60 bg-[#252525] border-r border-white/10 flex flex-col h-full shrink-0 z-20 hidden lg:flex">
-      {/* Tabs: Pages | Proyectos + Collapse button */}
-      <div className="flex items-center gap-1 p-2 border-b border-white/10 bg-[#1e1e1e]/50">
-        <div className="grid grid-cols-2 gap-1 flex-1">
+      {/* Panel header title + collapse */}
+      <div className="px-3 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
+        <h2 className="wc-panel-title truncate">Pages & Projects</h2>
+        <button
+          type="button"
+          onClick={onCollapse}
+          title="Contraer panel izquierdo"
+          className="wc-btn-icon shrink-0"
+        >
+          <PanelLeftClose className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Tabs: Pages | Projects */}
+      <div className="p-2 border-b border-white/10 bg-[#1e1e1e]/50">
+        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/30 border border-white/5">
           <button
             type="button"
             onClick={() => setActiveTab('pages')}
@@ -141,24 +154,16 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
             }`}
           >
             <FolderKanban className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>Proyectos</span>
+            <span>Projects</span>
           </button>
         </div>
-        <button
-          type="button"
-          onClick={onCollapse}
-          title="Contraer panel izquierdo"
-          className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
-        >
-          <PanelLeftClose className="w-3.5 h-3.5" />
-        </button>
       </div>
 
       {activeTab === 'pages' ? (
         <>
           <div className="px-3.5 py-2 border-b border-white/5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Vistas del proyecto
+            <span className="wc-section-title">
+              Páginas ({frames.length})
             </span>
             <div className="flex items-center gap-1">
               {frames.length > 1 && (
@@ -401,27 +406,31 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
         </>
       ) : (
         <>
+          <div className="px-3.5 py-2 border-b border-white/5 flex items-center justify-between">
+            <span className="wc-section-title">
+              Projects ({projectsList.length})
+            </span>
+          </div>
           <div className="p-2 border-b border-white/5 space-y-2">
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={projectSearch}
-                  onChange={(e) => setProjectSearch(e.target.value)}
-                  placeholder="Buscar proyecto..."
-                  className="w-full bg-black/35 border border-white/10 rounded-md pl-7 pr-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={onCreateNewProject}
-                title="Crear nuevo proyecto"
-                className="p-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white cursor-pointer shrink-0"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-              </button>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={projectSearch}
+                onChange={(e) => setProjectSearch(e.target.value)}
+                placeholder="Buscar proyecto..."
+                className="w-full bg-black/35 border border-white/10 rounded-md pl-7 pr-2 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+              />
             </div>
+            <button
+              type="button"
+              onClick={onCreateNewProject}
+              title="Crear nuevo proyecto"
+              className="wc-btn-primary w-full"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>Agregar Proyecto</span>
+            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">

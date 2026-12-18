@@ -125,36 +125,49 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
       </button>
 
       <div
-        onPointerDown={handlePointer}
-        title="Minimap del canvas (clic o arrastra para navegar)"
         aria-hidden={collapsed}
-        style={{ width: mapW, height: mapH }}
-        className={`absolute bottom-0 left-0 rounded-xl border shadow-2xl backdrop-blur-md overflow-hidden cursor-crosshair select-none transition-all duration-200 ease-out origin-bottom-left ${
+        style={{ width: mapW, height: mapH + 24 }}
+        className={`absolute bottom-0 left-0 flex flex-col rounded-xl border shadow-2xl backdrop-blur-md overflow-hidden select-none transition-all duration-200 ease-out origin-bottom-left ${
           collapsed
             ? 'opacity-0 scale-90 pointer-events-none'
             : 'opacity-100 scale-100 pointer-events-auto'
         } ${
           isLight
-            ? 'bg-white/92 border-slate-300'
-            : 'bg-[#252525]/90 border-white/15'
+            ? 'bg-white/95 border-slate-300'
+            : 'bg-[#252525]/95 border-white/15'
         }`}
       >
-      <button
-        type="button"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          setMinimapCollapsed(true);
-        }}
-        title="Ocultar minimap"
-        className={`absolute top-1 right-1 z-20 p-0.5 rounded cursor-pointer ${
-          isLight
-            ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
-            : 'text-zinc-400 hover:text-white hover:bg-white/10'
-        }`}
-      >
-        <Minus className="w-3 h-3" />
-      </button>
+        <div
+          className={`h-6 px-2 flex items-center justify-between border-b shrink-0 ${
+            isLight
+              ? 'border-slate-200 bg-slate-100/80 text-slate-600'
+              : 'border-white/10 bg-black/25 text-zinc-400'
+          }`}
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-wider">Mapa</span>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMinimapCollapsed(true);
+            }}
+            title="Ocultar minimap"
+            className={`p-0.5 rounded cursor-pointer ${
+              isLight
+                ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
+                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Minus className="w-3 h-3" />
+          </button>
+        </div>
+        <div
+          onPointerDown={handlePointer}
+          title="Minimap del canvas (clic o arrastra para navegar)"
+          style={{ width: mapW, height: mapH }}
+          className="relative flex-1 cursor-crosshair overflow-hidden"
+        >
       {/* Group boxes */}
       {groups.map((g) => {
         const members = frames.filter((f) => g.frameIds.includes(f.id));
@@ -214,6 +227,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
         }}
         className="absolute rounded-[2px] border border-blue-400 bg-blue-500/15 pointer-events-none"
       />
+        </div>
       </div>
     </div>
   );

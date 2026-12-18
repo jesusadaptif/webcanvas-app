@@ -3,12 +3,17 @@ import {
   AtSign,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardCopy,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Eye,
   EyeOff,
   MessageSquare,
   PanelRightClose,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   COMMENT_TAGS,
@@ -25,6 +30,7 @@ interface CommentSidebarProps {
   canvasCommentsMode: 'all' | 'open' | 'hidden';
   onCycleCanvasCommentsMode: () => void;
   onSelectComment: (comment: CommentThread) => void;
+  onFocusFrame?: (frameId: string) => void;
   onToggleResolve: (commentId: string) => void;
   onDeleteComment: (commentId: string) => void;
   onCollapse: () => void;
@@ -46,6 +52,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   canvasCommentsMode,
   onCycleCanvasCommentsMode,
   onSelectComment,
+  onFocusFrame,
   onToggleResolve,
   onDeleteComment,
   onCollapse,
@@ -55,6 +62,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   const [authorFilter, setAuthorFilter] = useState<string>('all');
   const [onlyMyMentions, setOnlyMyMentions] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
+  const [collapsedFrames, setCollapsedFrames] = useState<Record<string, boolean>>({});
 
   const authors = Array.from(new Set(comments.map((c) => c.author))).sort();
   const mentionsCount = comments.filter((c) =>
@@ -109,36 +117,72 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
     });
   };
 
+  const groupedEntries = Array.from(
+    filtered.reduce((acc, c) => {
+      const list = acc.get(c.frameId) || [];
+      list.push(c);
+      acc.set(c.frameId, list);
+      return acc;
+    }, new Map<string, CommentThread[]>()).entries(),
+  );
+  const allCollapsed =
+    groupedEntries.length > 0 &&
+    groupedEntries.every(([fid]) => Boolean(collapsedFrames[fid]));
+
+  const hasActiveFilters =
+    filter !== 'open' ||
+    tagFilter !== 'all' ||
+    authorFilter !== 'all' ||
+    onlyMyMentions;
+
+  const clearAllFilters = () => {
+    setFilter('open');
+    setTagFilter('all');
+    setAuthorFilter('all');
+    setOnlyMyMentions(false);
+  };
+
+  const toggleAllGroups = () => {
+    if (allCollapsed) {
+      setCollapsedFrames({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const [fid] of groupedEntries) next[fid] = true;
+      setCollapsedFrames(next);
+    }
+  };
+
   return (
     <aside className="w-72 bg-[#252525] border-l border-white/10 flex flex-col h-full shrink-0 z-20">
-      <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-blue-400" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
-            Comentarios
-          </h2>
-          <span className="text-[11px] text-zinc-400">{comments.length}</span>
-        </div>
-        <div className="flex items-center gap-1">
+      <div className="px-3 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="Contraer panel de comentarios"
+            className="wc-btn-icon shrink-0"
+          >
+            <PanelRightClose className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={handleExportMarkdown}
             disabled={filtered.length === 0}
             title="Copiar reporte de comentarios en Markdown"
-            className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium border bg-[#1e1e1e] border-white/10 text-zinc-300 hover:text-white disabled:opacity-40 cursor-pointer transition-colors"
+            className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-medium border bg-[#1e1e1e] border-white/10 text-zinc-300 hover:text-white disabled:opacity-40 cursor-pointer transition-colors"
           >
             {copiedReport ? (
               <Check className="w-3 h-3 text-emerald-400" />
             ) : (
               <ClipboardCopy className="w-3 h-3" />
             )}
-            <span>{copiedReport ? 'Copiado' : 'MD'}</span>
+            <span>{copiedReport ? 'OK' : 'MD'}</span>
           </button>
           <button
             type="button"
             onClick={onCycleCanvasCommentsMode}
             title="Visibilidad de pines en el canvas (Todos / Solo abiertos / Ocultos)"
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
+            className={`p-1 rounded-md border cursor-pointer transition-colors ${
               canvasCommentsMode === 'all'
                 ? 'bg-[#1e1e1e] border-white/10 text-zinc-300 hover:text-white'
                 : canvasCommentsMode === 'open'
@@ -147,38 +191,33 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             }`}
           >
             {canvasCommentsMode === 'hidden' ? (
-              <EyeOff className="w-3 h-3" />
+              <EyeOff className="w-3.5 h-3.5" />
             ) : (
-              <Eye className="w-3 h-3" />
+              <Eye className="w-3.5 h-3.5" />
             )}
-            <span>
-              {canvasCommentsMode === 'all'
-                ? 'Todos'
-                : canvasCommentsMode === 'open'
-                  ? 'Sin resueltos'
-                  : 'Ocultos'}
-            </span>
           </button>
-          <button
-            type="button"
-            onClick={onCollapse}
-            title="Contraer panel de comentarios"
-            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-          >
-            <PanelRightClose className="w-3.5 h-3.5" />
-          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 min-w-0">
+          <MessageSquare className="w-4 h-4 text-blue-400 shrink-0" />
+          <h2 className="wc-panel-title truncate">
+            Comentarios
+          </h2>
+          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-zinc-300 shrink-0">
+            {comments.length}
+          </span>
         </div>
       </div>
 
       {/* Filter tabs + Author filter */}
-      <div className="p-2 border-b border-white/10 bg-[#1e1e1e]/50 space-y-2">
-        <div className="grid grid-cols-3 gap-1">
+      <div className="p-2.5 border-b border-white/10 bg-[#1e1e1e]/50 space-y-2">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-black/30 border border-white/5">
           <button
             type="button"
             onClick={() => setFilter('open')}
-            className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
               filter === 'open'
-                ? 'bg-[#333] text-white'
+                ? 'bg-[#333] text-white shadow-sm'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -187,20 +226,20 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           <button
             type="button"
             onClick={() => setFilter('resolved')}
-            className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
               filter === 'resolved'
-                ? 'bg-[#333] text-white'
+                ? 'bg-[#333] text-white shadow-sm'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Resueltos ({comments.filter((c) => c.resolved).length})
+            Hechos ({comments.filter((c) => c.resolved).length})
           </button>
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
               filter === 'all'
-                ? 'bg-[#333] text-white'
+                ? 'bg-[#333] text-white shadow-sm'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -208,71 +247,99 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setOnlyMyMentions((v) => !v)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer shrink-0 transition-colors ${
-              onlyMyMentions
-                ? 'bg-blue-600/25 border-blue-500 text-blue-300'
-                : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
-            }`}
-            title="Filtrar comentarios donde te mencionaron"
-          >
-            <AtSign className="w-3 h-3" />
-            <span>Para mí ({mentionsCount})</span>
-          </button>
-
-          {authors.length > 0 && (
-            <select
-              value={authorFilter}
-              onChange={(e) => setAuthorFilter(e.target.value)}
-              className="flex-1 min-w-0 bg-[#1e1e1e] border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOnlyMyMentions((v) => !v)}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer shrink-0 transition-colors ${
+                onlyMyMentions
+                  ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                  : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
+              }`}
+              title="Filtrar comentarios donde te mencionaron"
             >
-              <option value="all">Todas las personas ({comments.length})</option>
-              {authors.map((author) => (
-                <option key={author} value={author}>
-                  {author} ({comments.filter((c) => c.author === author).length})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+              <AtSign className="w-3 h-3" />
+              <span>Menciones ({mentionsCount})</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setTagFilter('all')}
-            className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
-              tagFilter === 'all'
-                ? 'bg-white/15 border-white/30 text-white'
-                : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            Todas
-          </button>
-          {COMMENT_TAGS.map((t) => {
-            const active = tagFilter === t.id;
-            return (
+            {authors.length > 0 && (
+              <select
+                value={authorFilter}
+                onChange={(e) => setAuthorFilter(e.target.value)}
+                className="flex-1 min-w-0 bg-[#1e1e1e] border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">Todos ({comments.length})</option>
+                {authors.map((author) => (
+                  <option key={author} value={author}>
+                    {author} ({comments.filter((c) => c.author === author).length})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1 min-w-0">
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setTagFilter(active ? 'all' : t.id)}
-                className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
-                  active
-                    ? t.activeClass
+                onClick={() => setTagFilter('all')}
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
+                  tagFilter === 'all'
+                    ? 'bg-white/15 border-white/30 text-white'
                     : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {t.label}
+                Todas
               </button>
-            );
-          })}
+              {COMMENT_TAGS.map((t) => {
+                const active = tagFilter === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTagFilter(active ? 'all' : t.id)}
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
+                      active
+                        ? t.activeClass
+                        : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+            {groupedEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllGroups}
+                title={allCollapsed ? 'Expandir todos los grupos' : 'Colapsar todos los grupos'}
+                className="wc-btn-icon shrink-0"
+              >
+                {allCollapsed ? (
+                  <ChevronsUpDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronsDownUp className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+          </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="w-full flex items-center justify-center gap-1 py-1 rounded-md border border-white/10 bg-white/[0.04] hover:bg-white/10 text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer transition-colors"
+            >
+              <X className="w-3 h-3" />
+              <span>Limpiar filtros</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Comments list */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-2">
+      {/* Comments list grouped by page */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-3">
         {filtered.length === 0 ? (
           <div className="text-center py-10 px-4">
             <p className="text-xs text-zinc-500">
@@ -282,80 +349,128 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             </p>
           </div>
         ) : (
-          filtered.map((comment) => {
-            const isActive = activeCommentId === comment.id;
-            const tagMeta = comment.tag
-              ? COMMENT_TAGS.find((t) => t.id === comment.tag)
-              : undefined;
+          groupedEntries.map(([frameId, items]) => {
+            const isCollapsed = Boolean(collapsedFrames[frameId]);
             return (
-              <div
-                key={comment.id}
-                onClick={() => onSelectComment(comment)}
-                className={`p-3 rounded-lg border cursor-pointer transition-colors ${
-                  isActive
-                    ? 'bg-blue-500/10 border-blue-500/60'
-                    : 'bg-[#1e1e1e]/70 border-white/5 hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: comment.color }}
-                    />
-                    <span className="text-xs font-semibold text-zinc-200 truncate">
-                      {comment.author}
-                    </span>
-                    {tagMeta && (
-                      <span
-                        className={`px-1.5 py-0.2 rounded border text-[9px] font-semibold shrink-0 ${tagMeta.badgeClass}`}
-                      >
-                        {tagMeta.label}
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className="flex items-center gap-1 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+              <div key={frameId} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-1 px-1.5 py-1 rounded-md bg-white/[0.04] border border-white/5">
+                  <div className="flex items-center gap-1 min-w-0 flex-1">
                     <button
                       type="button"
-                      title={comment.resolved ? 'Reabrir' : 'Resolver'}
-                      onClick={() => onToggleResolve(comment.id)}
-                      className={`p-1 rounded hover:bg-white/10 ${
-                        comment.resolved ? 'text-emerald-400' : 'text-zinc-400'
+                      onClick={() =>
+                        setCollapsedFrames((prev) => ({
+                          ...prev,
+                          [frameId]: !prev[frameId],
+                        }))
+                      }
+                      title={isCollapsed ? 'Expandir comentarios' : 'Colapsar comentarios'}
+                      className="p-0.5 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (frameId !== 'canvas' && onFocusFrame) {
+                          onFocusFrame(frameId);
+                        } else {
+                          setCollapsedFrames((prev) => ({
+                            ...prev,
+                            [frameId]: !prev[frameId],
+                          }));
+                        }
+                      }}
+                      title={
+                        frameId !== 'canvas'
+                          ? 'Centrar esta página en el canvas'
+                          : 'Comentarios en el canvas libre'
+                      }
+                      className="text-[11px] font-semibold text-blue-300 hover:text-blue-200 truncate text-left cursor-pointer"
+                    >
+                      {getFrameTitle(frameId)}
+                    </button>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 text-[10px] font-mono shrink-0">
+                    {items.length}
+                  </span>
+                </div>
+                {!isCollapsed && items.map((comment) => {
+                  const isActive = activeCommentId === comment.id;
+                  const tagMeta = comment.tag
+                    ? COMMENT_TAGS.find((t) => t.id === comment.tag)
+                    : undefined;
+                  return (
+                    <div
+                      key={comment.id}
+                      onClick={() => onSelectComment(comment)}
+                      className={`p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                        isActive
+                          ? 'bg-blue-500/10 border-blue-500/60'
+                          : 'bg-[#1e1e1e]/70 border-white/5 hover:border-white/20'
                       }`}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    </button>
-                    {comment.author.trim().toLowerCase() ===
-                      currentUserName.trim().toLowerCase() && (
-                      <button
-                        type="button"
-                        title="Eliminar comentario"
-                        onClick={() => onDeleteComment(comment.id)}
-                        className="p-1 rounded hover:bg-red-500/20 text-zinc-500 hover:text-red-400"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: comment.color }}
+                          />
+                          <span className="text-xs font-semibold text-zinc-200 truncate">
+                            {comment.author}
+                          </span>
+                          {tagMeta && (
+                            <span
+                              className={`px-1.5 py-0.2 rounded border text-[9px] font-semibold shrink-0 ${tagMeta.badgeClass}`}
+                            >
+                              {tagMeta.label}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            title={comment.resolved ? 'Reabrir' : 'Resolver'}
+                            onClick={() => onToggleResolve(comment.id)}
+                            className={`p-1 rounded hover:bg-white/10 ${
+                              comment.resolved ? 'text-emerald-400' : 'text-zinc-400'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          </button>
+                          {comment.author.trim().toLowerCase() ===
+                            currentUserName.trim().toLowerCase() && (
+                            <button
+                              type="button"
+                              title="Eliminar comentario"
+                              onClick={() => onDeleteComment(comment.id)}
+                              className="p-1 rounded hover:bg-red-500/20 text-zinc-500 hover:text-red-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
 
-                <div className="text-[10px] text-blue-400/90 mb-1 truncate">
-                  {getFrameTitle(comment.frameId)}
-                </div>
+                      <p className="text-xs text-zinc-300 line-clamp-3 leading-relaxed">
+                        {comment.text}
+                      </p>
 
-                <p className="text-xs text-zinc-300 line-clamp-3 leading-relaxed">
-                  {comment.text}
-                </p>
-
-                {comment.replies.length > 0 && (
-                  <div className="mt-2 text-[11px] text-zinc-500">
-                    {comment.replies.length}{' '}
-                    {comment.replies.length === 1 ? 'respuesta' : 'respuestas'}
-                  </div>
-                )}
+                      {comment.replies.length > 0 && (
+                        <div className="mt-1.5 text-[11px] text-zinc-500">
+                          {comment.replies.length}{' '}
+                          {comment.replies.length === 1 ? 'respuesta' : 'respuestas'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             );
           })

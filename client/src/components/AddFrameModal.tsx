@@ -2,32 +2,37 @@ import React, { useState } from 'react';
 import { Monitor, Smartphone, Tablet, X } from 'lucide-react';
 import { VIEWPORT_PRESETS, type ViewportPreset } from '../types';
 
-const CREATE_WITH_MOBILE_KEY = 'webcanvas_create_with_mobile';
-
 interface AddFrameModalProps {
   onClose: () => void;
   onAdd: (data: {
     title: string;
     url: string;
-    preset: Exclude<ViewportPreset, 'custom'>;
+    presets: Array<Exclude<ViewportPreset, 'custom'>>;
     useProxy: boolean;
-    withMobile: boolean;
   }) => void;
 }
 
 export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) => {
   const [url, setUrl] = useState('https://example.com');
   const [title, setTitle] = useState('');
-  const [preset, setPreset] = useState<Exclude<ViewportPreset, 'custom'> >('desktop');
-  const [checkingProxy, setCheckingProxy] = useState(false);
-  const [withMobile, setWithMobile] = useState<boolean>(() => {
-    const saved = localStorage.getItem(CREATE_WITH_MOBILE_KEY);
-    return saved === null ? true : saved === 'true';
+  const [selectedPresets, setSelectedPresets] = useState<
+    Record<Exclude<ViewportPreset, 'custom'>, boolean>
+  >({
+    desktop: true,
+    tablet: false,
+    mobile: false,
   });
+  const [checkingProxy, setCheckingProxy] = useState(false);
 
-  const handleToggleWithMobile = (checked: boolean) => {
-    setWithMobile(checked);
-    localStorage.setItem(CREATE_WITH_MOBILE_KEY, String(checked));
+  const togglePreset = (key: Exclude<ViewportPreset, 'custom'>) => {
+    setSelectedPresets((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      // Prevent leaving all checkboxes unchecked
+      if (!next.desktop && !next.tablet && !next.mobile) {
+        return prev;
+      }
+      return next;
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -46,6 +51,11 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
         derivedTitle = 'Web Frame';
       }
     }
+
+    const presets = (['desktop', 'tablet', 'mobile'] as const).filter(
+      (k) => selectedPresets[k],
+    );
+    if (presets.length === 0) return;
 
     setCheckingProxy(true);
     let detectedUseProxy = true;
@@ -68,9 +78,8 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
     onAdd({
       title: derivedTitle,
       url: normalized,
-      preset,
+      presets,
       useProxy: detectedUseProxy,
-      withMobile: preset !== 'mobile' && withMobile,
     });
   };
 
@@ -84,11 +93,11 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-white">Agregar Page Web</h3>
+          <h3 className="wc-panel-title">Agregar Page Web</h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
+            className="wc-btn-icon"
           >
             <X className="w-4 h-4" />
           </button>
@@ -124,61 +133,56 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Tamaño de pantalla
+              Vistas a crear
             </label>
             <div className="grid grid-cols-3 gap-2">
               {(['desktop', 'tablet', 'mobile'] as const).map((key) => {
                 const Icon =
                   key === 'desktop' ? Monitor : key === 'tablet' ? Tablet : Smartphone;
-                const active = preset === key;
+                const checked = selectedPresets[key];
                 return (
-                  <button
+                  <label
                     key={key}
-                    type="button"
-                    onClick={() => setPreset(key)}
-                    className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs transition-colors ${
-                      active
+                    className={`relative flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs transition-colors cursor-pointer select-none ${
+                      checked
                         ? 'bg-blue-500/15 border-blue-500 text-blue-300'
                         : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePreset(key)}
+                      className="absolute top-2 right-2 rounded border-white/25 bg-black/40 text-blue-500 accent-blue-500 cursor-pointer"
+                    />
+                    <Icon className="w-4 h-4 mt-1" />
                     <span className="capitalize font-medium">{key}</span>
                     <span className="text-[10px] opacity-75">
                       {VIEWPORT_PRESETS[key].width}×{VIEWPORT_PRESETS[key].height}
                     </span>
-                  </button>
+                  </label>
                 );
               })}
             </div>
+            <p className="text-[11px] text-zinc-500 mt-1.5">
+              Marca solo las versiones que quieras crear. Mobile no se agrega automáticamente.
+            </p>
           </div>
-
-          {preset !== 'mobile' && (
-            <label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={withMobile}
-                onChange={(e) => handleToggleWithMobile(e.target.checked)}
-                className="rounded border-white/20 bg-black/40 text-blue-500"
-              />
-              <span>Crear también con versión Mobile al lado</span>
-            </label>
-          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/10"
+              className="wc-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={checkingProxy}
-              className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white"
+              className="wc-btn-primary"
             >
-              {checkingProxy ? 'Analizando web...' : 'Crear Page'}
+              {checkingProxy ? 'Analizando…' : 'Agregar Page'}
             </button>
           </div>
         </form>

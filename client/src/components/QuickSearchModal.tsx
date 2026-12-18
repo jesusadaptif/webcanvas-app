@@ -122,7 +122,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="wc-btn-icon"
           >
             <X className="w-4 h-4" />
           </button>
@@ -137,7 +137,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             <>
               {matchingFrames.length > 0 && (
                 <div>
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="px-2 py-1 wc-section-title">
                     Páginas ({matchingFrames.length})
                   </div>
                   <div className="space-y-0.5">
@@ -176,7 +176,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
 
               {matchingComments.length > 0 && (
                 <div>
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="px-2 py-1 wc-section-title">
                     Comentarios ({matchingComments.length})
                   </div>
                   <div className="space-y-0.5">

@@ -199,7 +199,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+            className="wc-btn-primary shadow-sm whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
             <span>Agregar Web</span>
@@ -415,7 +415,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           <button
             type="button"
             onClick={onCopyShareLink}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
+            className="wc-btn-secondary whitespace-nowrap shrink-0"
           >
             {copiedLink ? (
               <>
@@ -435,7 +435,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <button
               type="button"
               onClick={onZoomOut}
-              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+              className="wc-btn-icon"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -445,7 +445,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <button
               type="button"
               onClick={onZoomIn}
-              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+              className="wc-btn-icon"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -453,7 +453,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               onClick={onFitToScreen}
               title="Ajustar todo en pantalla (Fit to Screen)"
-              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+              className="wc-btn-icon"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
@@ -466,7 +466,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                   ? 'Cambiar fondo del canvas a modo claro'
                   : 'Cambiar fondo del canvas a modo oscuro'
               }
-              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+              className="wc-btn-icon"
             >
               {canvasTheme === 'dark' ? (
                 <Sun className="w-3.5 h-3.5 text-amber-300" />
@@ -478,7 +478,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               onClick={onOpenQuickSearch}
               title="Buscar páginas y comentarios (Ctrl+K)"
-              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+              className="wc-btn-icon"
             >
               <Search className="w-3.5 h-3.5" />
             </button>
@@ -486,7 +486,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               onClick={onOpenShortcuts}
               title="Atajos de teclado (?)"
-              className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+              className="wc-btn-icon"
             >
               <HelpCircle className="w-3.5 h-3.5" />
             </button>

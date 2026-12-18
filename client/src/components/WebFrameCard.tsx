@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Camera,
   Maximize2,
   Minimize2,
   Monitor,
@@ -12,7 +11,6 @@ import {
   Trash2,
   MessageSquare,
   Check,
-  ChevronDown,
   Send,
   X,
   CopyPlus,
@@ -26,6 +24,8 @@ import {
   renderTextWithMentions,
   useDraftStorage,
 } from './MentionHelpers';
+import { FrameExportMenu } from './FrameExportMenu';
+import { FrameSizeMenu } from './FrameSizeMenu';
 import {
   COMMENT_TAGS,
   VIEWPORT_PRESETS,
@@ -309,8 +309,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   const mobileW = frame.mobileWidth || 390;
   const mobileH = frame.mobileHeight || 844;
+  const innerWidth = frame.hasMobile ? frame.width + mobileW + containerPad : frame.width;
   const totalWidth = frame.hasMobile ? frame.width + mobileW + containerPad * 3 : frame.width;
   const totalHeight = frame.hasMobile ? Math.max(frame.height, mobileH) + containerPad * 2 : frame.height;
+  const mainOpenCommentsCount = comments.filter((c) => !c.resolved).length;
+  const isCompactBar = frame.width < 680;
 
   const syncInternalUrl = (newUrl: string) => {
     if (!newUrl || newUrl.includes('/api/proxy')) return;
@@ -937,7 +940,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       width: w,
       height: h,
       vpLeft,
-      vpTop: containerPad,
+      vpTop: 0,
       scroll,
       comments: vpComments,
       fileName: `${safeTitle || 'pagina'}-${isMobileVp ? 'mobile' : 'desktop'}${fullPage ? '-completa' : ''}.png`,
@@ -1050,14 +1053,24 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         onContextMenuFrame(e, frame.id);
       }}
     >
-      {/* Separate Top Option Bars for Desktop and Mobile (even when connected) */}
       {exportNotice && (
         <div className="mb-1.5 px-2.5 py-1 rounded-md bg-blue-600/90 text-white text-[11px] font-medium shadow-lg w-fit">
           {exportNotice}
         </div>
       )}
       <div
-        className="flex items-start mb-2"
+        className={`relative rounded-2xl transition-[width,height] duration-300 ease-out ${
+          frame.hasMobile
+            ? `bg-[#18181b] shadow-2xl ${isSelected ? 'ring-2 ring-blue-500' : 'ring-1 ring-white/15'}`
+            : `overflow-visible shadow-2xl ${isSelected ? 'ring-2 ring-blue-500' : 'ring-1 ring-white/15'}`
+        }`}
+        style={{
+          width: totalWidth,
+          paddingTop: frame.hasMobile ? containerPad : 0,
+        }}
+      >
+      <div
+        className="flex items-start mb-0"
         style={{
           width: totalWidth,
           paddingLeft: containerPad,
@@ -1065,50 +1078,56 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           gap: frame.hasMobile ? containerPad : 0,
         }}
       >
-        {/* Main / Desktop Top Bar */}
+        {/* Main / Desktop Top Bar (flush to viewport below) */}
         <div
           onPointerDown={handleHeaderPointerDown}
           style={{ width: frame.width }}
-          className={`flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border text-sm transition-all duration-150 shrink-0 ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b text-xs transition-[width,background-color,border-color] duration-300 ease-out shrink-0 ${
+            frame.hasMobile
+              ? 'rounded-t-xl rounded-b-none border-x border-t border-white/10'
+              : 'rounded-t-2xl rounded-b-none border-white/10'
+          } ${
             tool === 'hand' ? 'cursor-grab' : 'cursor-move'
           } ${
             isSelected
-              ? 'bg-[#2c2c2c] border-blue-500/80 text-white shadow-lg'
-              : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
+              ? 'bg-[#2c2c2c] text-white'
+              : 'bg-[#252525] text-zinc-300'
           }`}
         >
           {/* URL bar + Browser Navigation (Back, Forward, Refresh) + Viewport selector */}
           <div
-            className="flex items-center gap-1.5 flex-1 min-w-0 max-w-[460px]"
+            className={`flex items-center gap-1 flex-1 min-w-[210px] ${
+              isCompactBar ? 'max-w-full' : 'max-w-[460px]'
+            }`}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               title="Atrás"
               onClick={handleGoBack}
-              className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
-                canGoBack ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
+              className={`wc-btn-icon shrink-0 transition-opacity ${
+                canGoBack ? 'opacity-100' : 'opacity-40 hover:opacity-80'
               }`}
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               title="Adelante"
               onClick={handleGoForward}
-              className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-300 cursor-pointer shrink-0 transition-opacity ${
-                canGoForward ? 'opacity-100 hover:text-white' : 'opacity-40 hover:opacity-80'
+              className={`wc-btn-icon shrink-0 transition-opacity ${
+                canGoForward ? 'opacity-100' : 'opacity-40 hover:opacity-80'
               }`}
             >
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               title="Recargar página (Refresh)"
               onClick={handleRefresh}
-              className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              className="wc-btn-icon shrink-0"
             >
-              <RotateCw className="w-4 h-4" />
+              <RotateCw className="w-3.5 h-3.5" />
             </button>
             <form onSubmit={handleUrlSubmit} className="flex-1 min-w-0">
               <input
@@ -1119,59 +1138,45 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 className="w-full bg-black/35 border border-white/10 rounded-md px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
               />
             </form>
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowSizeMenu((v) => !v)}
-                title="Cambiar tamaño de pantalla rápido"
-                className="flex items-center gap-1 px-2 py-1 rounded-md bg-black/30 hover:bg-white/10 border border-white/10 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <span>
-                  {frame.width}×{frame.height}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-              </button>
-              {showSizeMenu && (
-                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
-                  {quickScreenSizes.map((opt) => {
-                    const isCurrent =
-                      frame.width === opt.width && frame.height === opt.height;
-                    return (
-                      <button
-                        key={`${opt.label}-${opt.width}`}
-                        type="button"
-                        onClick={() => {
-                          onUpdateFrame({
-                            ...frame,
-                            preset: opt.preset,
-                            width: opt.width,
-                            height: opt.height,
-                          });
-                          setShowSizeMenu(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer ${
-                          isCurrent
-                            ? 'bg-blue-600/20 text-blue-300 font-medium'
-                            : 'text-zinc-200 hover:bg-white/10'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        <span className="font-mono text-zinc-400">
-                          {opt.width}×{opt.height}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <FrameSizeMenu
+              width={frame.width}
+              height={frame.height}
+              options={quickScreenSizes}
+              open={showSizeMenu}
+              align="right"
+              accent="blue"
+              title="Cambiar tamaño de pantalla rápido"
+              onToggle={() => setShowSizeMenu((v) => !v)}
+              onSelect={(opt) => {
+                onUpdateFrame({
+                  ...frame,
+                  preset: opt.preset ?? frame.preset,
+                  width: opt.width,
+                  height: opt.height,
+                });
+                setShowSizeMenu(false);
+              }}
+            />
           </div>
 
           {/* Quick actions */}
           <div
-            className="flex items-center gap-1.5 shrink-0"
+            className="flex flex-wrap items-center gap-1 shrink-0 max-w-full"
             onPointerDown={(e) => e.stopPropagation()}
           >
+            <div
+              title={`${mainOpenCommentsCount} comentarios abiertos (${comments.length} total)`}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono border shrink-0 ${
+                mainOpenCommentsCount > 0
+                  ? 'bg-blue-500/15 border-blue-500/40 text-blue-300'
+                  : 'bg-black/25 border-white/10 text-zinc-400'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span>{mainOpenCommentsCount}</span>
+            </div>
+
+            <div className="w-px h-4 bg-white/10 mx-0.5" />
             <button
               type="button"
               title="Desktop (1280×800)"
@@ -1204,31 +1209,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             </button>
 
             <div className="w-px h-4 bg-white/10 mx-0.5" />
-
-            <button
-              type="button"
-              title={
-                frame.hasMobile
-                  ? 'Ocultar vista Mobile'
-                  : 'Incluir vista Mobile'
-              }
-              onClick={() =>
-                onUpdateFrame({
-                  ...frame,
-                  hasMobile: !frame.hasMobile,
-                  mobileWidth: frame.mobileWidth || 390,
-                  mobileHeight: frame.mobileHeight || 844,
-                })
-              }
-              className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 border ${
-                frame.hasMobile
-                  ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
-                  : 'border-zinc-600 bg-zinc-800 text-zinc-400'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              +Mobile
-            </button>
 
             {(frame.hasMobile || canMergeViews) && onToggleSeparateViews && (
               <button
@@ -1314,37 +1294,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               )}
             </button>
 
-            <div className="relative">
-              <button
-                type="button"
-                title="Exportar vista Desktop como PNG"
-                disabled={exportingPng !== null}
-                onClick={() => setShowExportMenu((v) => (v === 'main' ? null : 'main'))}
-                className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer ${
-                  exportingPng === 'main' ? 'opacity-50 animate-pulse' : ''
-                }`}
-              >
-                <Camera className="w-4 h-4" />
-              </button>
-              {showExportMenu === 'main' && (
-                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
-                  <button
-                    type="button"
-                    onClick={() => handleExportPng('main', false)}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
-                  >
-                    Vista actual (PNG)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleExportPng('main', true)}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-blue-300 hover:bg-blue-500/15 cursor-pointer font-medium"
-                  >
-                    Página completa (PNG)
-                  </button>
-                </div>
-              )}
-            </div>
+            <FrameExportMenu
+              viewport="main"
+              open={showExportMenu === 'main'}
+              exporting={exportingPng === 'main'}
+              disabled={exportingPng !== null}
+              onToggle={() => setShowExportMenu((v) => (v === 'main' ? null : 'main'))}
+              onExport={(fullPage) => handleExportPng('main', fullPage)}
+            />
 
             <button
               type="button"
@@ -1357,71 +1314,21 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           </div>
         </div>
 
-        {/* Independent Mobile Top Bar (when connected) */}
+        {/* Independent Mobile Top Bar (same style & control order as Main bar) */}
         {frame.hasMobile && (
           <div
             onPointerDown={handleHeaderPointerDown}
             style={{ width: mobileW }}
-            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition-colors shrink-0 ${
+            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-t-xl rounded-b-none border-x border-t border-b border-white/10 text-xs transition-[width,background-color,border-color] duration-300 ease-out shrink-0 ${
               tool === 'hand' ? 'cursor-grab' : 'cursor-move'
             } ${
               isSelected
-                ? 'bg-[#2c2c2c] border-blue-500/80 text-white shadow-lg'
-                : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
+                ? 'bg-[#2c2c2c] text-white'
+                : 'bg-[#252525] text-zinc-300'
             }`}
           >
             <div
-              className="relative flex items-center gap-1.5 shrink-0"
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <Smartphone className="w-4 h-4 text-emerald-400" />
-              <button
-                type="button"
-                onClick={() => setShowMobileSizeMenu((v) => !v)}
-                title="Cambiar tamaño de vista Mobile"
-                className="flex items-center gap-1 px-2 py-1 rounded-md bg-black/30 hover:bg-white/10 border border-white/10 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <span>
-                  {mobileW}×{mobileH}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-              </button>
-              {showMobileSizeMenu && (
-                <div className="absolute left-0 top-7 w-40 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
-                  {mobileQuickSizes.map((opt) => {
-                    const isCurrent =
-                      mobileW === opt.width && mobileH === opt.height;
-                    return (
-                      <button
-                        key={`${opt.label}-${opt.width}`}
-                        type="button"
-                        onClick={() => {
-                          onUpdateFrame({
-                            ...frame,
-                            mobileWidth: opt.width,
-                            mobileHeight: opt.height,
-                          });
-                          setShowMobileSizeMenu(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer ${
-                          isCurrent
-                            ? 'bg-emerald-600/20 text-emerald-300 font-medium'
-                            : 'text-zinc-200 hover:bg-white/10'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        <span className="font-mono text-zinc-400">
-                          {opt.width}×{opt.height}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div
-              className="flex items-center gap-1 flex-1 min-w-0"
+              className="flex items-center gap-1 flex-1 min-w-[210px]"
               onPointerDown={(e) => e.stopPropagation()}
             >
               <button
@@ -1434,7 +1341,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     // ignore
                   }
                 }}
-                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                className="wc-btn-icon shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
@@ -1448,7 +1355,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     // ignore
                   }
                 }}
-                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                className="wc-btn-icon shrink-0"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -1456,7 +1363,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 type="button"
                 title="Recargar Mobile"
                 onClick={() => setMobileReloadKey((k) => k + 1)}
-                className="p-1.5 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                className="wc-btn-icon shrink-0"
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
@@ -1477,9 +1384,27 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   value={mobileUrlInput}
                   onChange={(e) => setMobileUrlInput(e.target.value)}
                   placeholder="https://..."
-                  className="w-full bg-black/35 border border-white/10 rounded-md px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
+                  className="w-full bg-black/35 border border-white/10 rounded-md px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
                 />
               </form>
+              <FrameSizeMenu
+                width={mobileW}
+                height={mobileH}
+                options={mobileQuickSizes}
+                open={showMobileSizeMenu}
+                align="right"
+                accent="blue"
+                title="Cambiar tamaño de vista Mobile"
+                onToggle={() => setShowMobileSizeMenu((v) => !v)}
+                onSelect={(opt) => {
+                  onUpdateFrame({
+                    ...frame,
+                    mobileWidth: opt.width,
+                    mobileHeight: opt.height,
+                  });
+                  setShowMobileSizeMenu(false);
+                }}
+              />
             </div>
 
             <button
@@ -1504,40 +1429,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               )}
             </button>
 
-            <div
-              className="relative shrink-0"
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                title="Exportar vista Mobile como PNG"
-                disabled={exportingPng !== null}
-                onClick={() => setShowExportMenu((v) => (v === 'mobile' ? null : 'mobile'))}
-                className={`p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer ${
-                  exportingPng === 'mobile' ? 'opacity-50 animate-pulse' : ''
-                }`}
-              >
-                <Camera className="w-3.5 h-3.5" />
-              </button>
-              {showExportMenu === 'mobile' && (
-                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
-                  <button
-                    type="button"
-                    onClick={() => handleExportPng('mobile', false)}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
-                  >
-                    Vista actual (PNG)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleExportPng('mobile', true)}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-emerald-300 hover:bg-emerald-500/15 cursor-pointer font-medium"
-                  >
-                    Página completa (PNG)
-                  </button>
-                </div>
-              )}
-            </div>
+            <FrameExportMenu
+              viewport="mobile"
+              open={showExportMenu === 'mobile'}
+              exporting={exportingPng === 'mobile'}
+              disabled={exportingPng !== null}
+              onToggle={() => setShowExportMenu((v) => (v === 'mobile' ? null : 'mobile'))}
+              onExport={(fullPage) => handleExportPng('mobile', fullPage)}
+            />
 
             <button
               type="button"
@@ -1556,6 +1455,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       <div
         ref={frameContainerRef}
         onPointerDown={(e) => {
+          if (tool === 'hand') {
+            return;
+          }
           if (tool === 'select') {
             handleHeaderPointerDown(e, !isSelected);
           } else {
@@ -1570,20 +1472,27 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         onPointerLeave={() => {
           if (wheelPassThrough) setWheelPassThrough(false);
         }}
-        className={`relative rounded-xl overflow-visible shadow-2xl transition-all duration-150 ${
-          frame.hasMobile ? 'bg-[#18181b] p-[40px]' : 'bg-white'
-        } ${
-          isSelected ? 'ring-2 ring-blue-500' : 'ring-1 ring-white/20'
+        className={`relative overflow-visible transition-[width,height] duration-300 ease-out ${
+          frame.hasMobile
+            ? 'bg-transparent px-[40px] pb-[40px] pt-0'
+            : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
         }`}
         style={{
           width: totalWidth,
-          height: totalHeight,
+          height: frame.hasMobile ? Math.max(frame.height, mobileH) + containerPad : frame.height,
         }}
       >
-        <div className={`flex items-start w-full h-full ${frame.hasMobile ? 'gap-[40px]' : 'gap-0'}`}>
+        <div
+          className={`flex items-start h-full ${frame.hasMobile ? 'gap-[40px]' : 'gap-0'}`}
+          style={{ width: innerWidth }}
+        >
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
-            className="relative bg-white rounded-lg overflow-hidden shrink-0"
+            className={`relative bg-[#18181b] overflow-hidden shrink-0 transition-[width,height] duration-300 ease-out ${
+              frame.hasMobile
+                ? 'rounded-t-none rounded-b-xl border-x border-b border-white/10'
+                : 'rounded-t-none rounded-b-2xl'
+            }`}
             style={{ width: frame.width, height: frame.height }}
           >
             <iframe
@@ -1592,15 +1501,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               src={iframeSrc}
               title={frame.title}
               onLoad={() => handleIframeLoad(mainIframeRef.current)}
-              style={{ pointerEvents: isDraggingFrame ? 'none' : 'auto' }}
-              className="w-full h-full border-0 bg-white"
+              style={{ pointerEvents: isDraggingFrame || tool === 'hand' ? 'none' : 'auto' }}
+              className="w-full h-full border-0 bg-[#18181b]"
               sandbox={
                 frame.useProxy
                   ? 'allow-scripts allow-same-origin allow-forms allow-popups'
                   : undefined
               }
             />
-            {(tool === 'comment' || tool === 'hand' || !isSelected) && (
+            {(tool === 'comment' || !isSelected) && tool !== 'hand' && (
               <div
                 onClick={handleOverlayClick}
                 onPointerDown={handleCommentPointerDown}
@@ -1609,9 +1518,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 className={`absolute inset-0 ${
                   tool === 'comment'
                     ? 'cursor-crosshair bg-blue-500/[0.03]'
-                    : tool === 'hand'
-                      ? 'cursor-grab'
-                      : 'cursor-grab active:cursor-grabbing'
+                    : 'cursor-grab active:cursor-grabbing'
                 }`}
               />
             )}
@@ -1621,7 +1528,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           {frame.hasMobile && (
             <div
               ref={mobileBoxRef}
-              className="relative bg-white rounded-lg overflow-hidden shrink-0 ring-1 ring-white/10"
+              className="relative bg-[#18181b] rounded-t-none rounded-b-xl border-x border-b border-white/10 overflow-hidden shrink-0 transition-[width,height] duration-300 ease-out"
               style={{ width: mobileW, height: mobileH }}
             >
               <iframe
@@ -1630,15 +1537,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 src={mobileIframeSrc}
                 title={`${frame.title} (Mobile)`}
                 onLoad={() => handleIframeLoad(mobileIframeRef.current, false)}
-                style={{ pointerEvents: isDraggingFrame ? 'none' : 'auto' }}
-                className="w-full h-full border-0 bg-white"
+                style={{ pointerEvents: isDraggingFrame || tool === 'hand' ? 'none' : 'auto' }}
+                className="w-full h-full border-0 bg-[#18181b]"
                 sandbox={
                   frame.useProxy
                     ? 'allow-scripts allow-same-origin allow-forms allow-popups'
                     : undefined
                 }
               />
-              {(tool === 'comment' || tool === 'hand' || !isSelected) && (
+              {(tool === 'comment' || !isSelected) && tool !== 'hand' && (
                 <div
                   onClick={handleOverlayClick}
                   onPointerDown={handleCommentPointerDown}
@@ -1647,9 +1554,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   className={`absolute inset-0 ${
                     tool === 'comment'
                       ? 'cursor-crosshair bg-blue-500/[0.03]'
-                      : tool === 'hand'
-                        ? 'cursor-grab'
-                        : 'cursor-grab active:cursor-grabbing'
+                      : 'cursor-grab active:cursor-grabbing'
                   }`}
                 />
               )}
@@ -1680,7 +1585,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
           const pad = containerPad;
           const vpLeft = vp === 'mobile' ? pad * 2 + frame.width : pad;
-          const vpTop = pad;
+          const vpTop = 0;
           const vpW = vp === 'mobile' ? mobileW : frame.width;
           const vpH = vp === 'mobile' ? mobileH : frame.height;
           const vpRight = vpLeft + vpW;
@@ -1831,9 +1736,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 </div>
               )}
 
-              {/* Thread Popover (same position as hover preview: right next to the user's bubble) */}
+              {/* Thread Popover (constant screen scale regardless of zoom) */}
               {isActive && (
                 <div
+                  style={{
+                    transform: `scale(${1 / zoom})`,
+                    transformOrigin: 'left top',
+                  }}
                   className="absolute left-[22px] -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -1986,7 +1895,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 clearDraftText();
                 setDraftTag(undefined);
               }}
-              style={{ left: draftPin.width ? draftPin.width + 14 : 22 }}
+              style={{
+                left: draftPin.width ? draftPin.width + 14 : 22,
+                transform: `scale(${1 / zoom})`,
+                transformOrigin: 'left top',
+              }}
               className="absolute -top-7 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
             >
               <MentionDropdown
@@ -2070,6 +1983,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-white border-2 border-blue-500 cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity z-20"
           />
         )}
+      </div>
       </div>
     </div>
   );

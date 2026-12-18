@@ -296,6 +296,10 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
 
               {isActive && (
                 <div
+                  style={{
+                    transform: `scale(${1 / zoom})`,
+                    transformOrigin: 'left top',
+                  }}
                   className="absolute left-[22px] -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -440,7 +444,11 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                 clearDraftText();
                 setDraftTag(undefined);
               }}
-              style={{ left: draftPin.width ? draftPin.width + 14 : 22 }}
+              style={{
+                left: draftPin.width ? draftPin.width + 14 : 22,
+                transform: `scale(${1 / zoom})`,
+                transformOrigin: 'left top',
+              }}
               className="absolute -top-7 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
             >
               <MentionDropdown

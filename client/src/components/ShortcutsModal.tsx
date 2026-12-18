@@ -43,12 +43,12 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Keyboard className="w-4 h-4 text-blue-400" />
-            <h3 className="text-sm font-semibold">Atajos de teclado y navegación</h3>
+            <h3 className="wc-panel-title">Atajos de teclado y navegación</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="wc-btn-icon"
           >
             <X className="w-4 h-4" />
           </button>

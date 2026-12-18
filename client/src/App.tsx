@@ -212,6 +212,18 @@ export default function App() {
     kind: 'success' | 'info' | 'error';
     targetProjectId?: string;
   } | null>(null);
+  const [smoothCamera, setSmoothCamera] = useState(false);
+  const smoothCameraTimerRef = useRef<number | null>(null);
+  const triggerSmoothCamera = useCallback(() => {
+    if (smoothCameraTimerRef.current !== null) {
+      window.clearTimeout(smoothCameraTimerRef.current);
+    }
+    setSmoothCamera(true);
+    smoothCameraTimerRef.current = window.setTimeout(() => {
+      setSmoothCamera(false);
+      smoothCameraTimerRef.current = null;
+    }, 340);
+  }, []);
   const actionToastTimerRef = useRef<number | null>(null);
   const showActionToast = useCallback(
     (
@@ -282,6 +294,7 @@ export default function App() {
   activePeersCountRef.current = presenceCount;
   const projectUpdatedAtRef = useRef<string | undefined>(undefined);
   const knownCommentStateRef = useRef<Map<string, number>>(new Map());
+  const knownCommentProjectIdRef = useRef<string | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const userNameRef = useRef(userName);
@@ -503,8 +516,9 @@ export default function App() {
     if (!project) return;
     const prevMap = knownCommentStateRef.current;
     const nextMap = new Map<string, number>();
+    const isSameProject = knownCommentProjectIdRef.current === project.id;
 
-    if (prevMap.size > 0) {
+    if (isSameProject) {
       const newAlerts: Array<{
         id: string;
         author: string;
@@ -561,6 +575,7 @@ export default function App() {
     }
 
     knownCommentStateRef.current = nextMap;
+    knownCommentProjectIdRef.current = project.id;
   }, [project]);
 
   const applyFollowViewport = useCallback(
@@ -987,39 +1002,45 @@ export default function App() {
   const handleAddFrame = (data: {
     title: string;
     url: string;
-    preset: Exclude<ViewportPreset, 'custom'>;
+    presets: Array<Exclude<ViewportPreset, 'custom'>>;
     useProxy: boolean;
-    withMobile: boolean;
   }) => {
-    if (!project) return;
-    const dims = VIEWPORT_PRESETS[data.preset];
-    const getFrameSpan = (f: WebFrame) =>
-      f.hasMobile ? f.width + (f.mobileWidth || 390) + 12 : f.width;
-    const maxX = project.frames.reduce((acc, f) => Math.max(acc, f.x + getFrameSpan(f)), 0);
+    if (!project || data.presets.length === 0) return;
+    const getFrameWidthSpan = (f: WebFrame) =>
+      f.hasMobile ? f.width + (f.mobileWidth || 390) + 120 : f.width;
+    const maxX = project.frames.reduce((acc, f) => Math.max(acc, f.x + getFrameWidthSpan(f)), 0);
     const gap = 80;
-    const startX = project.frames.length === 0 ? 120 : maxX + gap;
+    let cursorX = project.frames.length === 0 ? 120 : maxX + gap;
 
-    const frame: WebFrame = {
-      id: `frame-${Math.random().toString(36).slice(2, 8)}`,
-      title: data.title,
-      url: data.url,
-      x: startX,
-      y: 120,
-      width: dims.width,
-      height: dims.height,
-      preset: data.preset,
-      useProxy: data.useProxy,
-      hasMobile: data.withMobile,
-      mobileWidth: VIEWPORT_PRESETS.mobile.width,
-      mobileHeight: VIEWPORT_PRESETS.mobile.height,
-    };
+    const newFrames: WebFrame[] = data.presets.map((preset) => {
+      const dims = VIEWPORT_PRESETS[preset];
+      const presetLabel = preset.charAt(0).toUpperCase() + preset.slice(1);
+      const frame: WebFrame = {
+        id: `frame-${Math.random().toString(36).slice(2, 8)}`,
+        title: data.presets.length > 1 ? `${data.title} — ${presetLabel}` : data.title,
+        url: data.url,
+        x: cursorX,
+        y: 120,
+        width: dims.width,
+        height: dims.height,
+        preset,
+        useProxy: data.useProxy,
+        hasMobile: false,
+        mobileWidth: VIEWPORT_PRESETS.mobile.width,
+        mobileHeight: VIEWPORT_PRESETS.mobile.height,
+      };
+      cursorX += dims.width + 60;
+      return frame;
+    });
 
     pushUndoSnapshot(project);
-    const nextProject = { ...project, frames: [...project.frames, frame] };
+    const nextProject = { ...project, frames: [...project.frames, ...newFrames] };
     setProject(nextProject);
-    sendWs({ type: 'frame:add', frame });
-    persistAtomicOp(project.id, { op: 'frame:add', frame });
-    setSelectedFrameId(frame.id);
+    for (const f of newFrames) {
+      sendWs({ type: 'frame:add', frame: f });
+      persistAtomicOp(project.id, { op: 'frame:add', frame: f });
+    }
+    setSelectedFrameId(newFrames[0].id);
     setShowAddModal(false);
   };
 
@@ -1613,6 +1634,7 @@ export default function App() {
     const rect = canvasRef.current.getBoundingClientRect();
     const centerWorldX = frame.x + frame.width / 2;
     const centerWorldY = frame.y + frame.height / 2;
+    triggerSmoothCamera();
     setPan({
       x: rect.width / 2 - centerWorldX * zoom,
       y: rect.height / 2 - centerWorldY * zoom,
@@ -1789,10 +1811,18 @@ export default function App() {
   const focusComment = (comment: CommentThread) => {
     if (!project || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
+    const targetZoom = Math.min(2.5, Math.max(zoom, 1.15));
+    // Open comment popover has constant screen scale: w-72 (288px) -> half = 144px, height ~180px (+ replies)
+    // Its anchor offset (left:22px, top:-28px) is in world space, scaled by targetZoom.
+    const screenOffsetX = 22 * targetZoom + 144;
+    const screenOffsetY =
+      -28 * targetZoom + 90 + Math.min(comment.replies.length * 24, 96);
+    triggerSmoothCamera();
+    setZoom(targetZoom);
     if (comment.frameId === 'canvas') {
       setPan({
-        x: rect.width / 2 - comment.x * zoom,
-        y: rect.height / 2 - comment.y * zoom,
+        x: rect.width / 2 - comment.x * targetZoom - screenOffsetX,
+        y: rect.height / 2 - comment.y * targetZoom - screenOffsetY,
       });
       setSelectedFrameId(null);
       setActiveCommentId(comment.id);
@@ -1800,11 +1830,12 @@ export default function App() {
     }
     const frame = project.frames.find((f) => f.id === comment.frameId);
     if (!frame) return;
-    const targetWorldX = frame.x + comment.x;
-    const targetWorldY = frame.y + comment.y;
+    const headerOffsetY = frame.hasMobile ? 92 : 52;
+    const pinWorldX = frame.x + comment.x;
+    const pinWorldY = frame.y + headerOffsetY + comment.y;
     setPan({
-      x: rect.width / 2 - targetWorldX * zoom,
-      y: rect.height / 2 - targetWorldY * zoom,
+      x: rect.width / 2 - pinWorldX * targetZoom - screenOffsetX,
+      y: rect.height / 2 - pinWorldY * targetZoom - screenOffsetY,
     });
     setSelectedFrameId(frame.id);
     setActiveCommentId(comment.id);
@@ -2040,7 +2071,11 @@ export default function App() {
   }, [userName, cursors, project?.comments]);
 
   return (
-    <div className="flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden">
+    <div
+      className={`flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden ${
+        canvasTheme === 'light' ? 'theme-light' : 'theme-dark'
+      }`}
+    >
       <TopHeader
         projectId={projectId}
         projectName={project?.name || ''}
@@ -2087,9 +2122,18 @@ export default function App() {
         onFocusMentionComment={focusComment}
         onToggleFollowPeer={toggleFollowPeer}
         onCopyShareLink={handleCopyShareLink}
-        onZoomOut={() => setZoom((z) => Math.max(0.15, z - 0.1))}
-        onZoomIn={() => setZoom((z) => Math.min(2.5, z + 0.1))}
-        onFitToScreen={fitToScreen}
+        onZoomOut={() => {
+          triggerSmoothCamera();
+          setZoom((z) => Math.max(0.15, z - 0.1));
+        }}
+        onZoomIn={() => {
+          triggerSmoothCamera();
+          setZoom((z) => Math.min(2.5, z + 0.1));
+        }}
+        onFitToScreen={() => {
+          triggerSmoothCamera();
+          fitToScreen();
+        }}
         onOpenQuickSearch={() => setShowQuickSearch(true)}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
         onToggleCanvasTheme={() => {
@@ -2142,7 +2186,7 @@ export default function App() {
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           className={`flex-1 relative overflow-hidden ${
-            canvasTheme === 'light' ? 'bg-[#e5e7eb]' : 'canvas-dots'
+            zoom >= 1.75 ? 'canvas-pixel-grid' : ''
           } ${
             effectiveTool === 'hand'
               ? 'cursor-grab active:cursor-grabbing'
@@ -2151,17 +2195,16 @@ export default function App() {
                 : 'cursor-default'
           }`}
           style={{
+            backgroundColor: 'var(--wc-canvas-bg)',
             backgroundPosition: `${pan.x}px ${pan.y}px`,
-            backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
-            backgroundImage:
-              canvasTheme === 'light'
-                ? 'radial-gradient(circle, rgba(15, 23, 42, 0.18) 1px, transparent 1px)'
-                : undefined,
+            backgroundSize: `${Math.max(12, 24 * zoom)}px ${Math.max(12, 24 * zoom)}px`,
           }}
         >
           {/* Transformed World Layer */}
           <div
-            className="origin-top-left absolute top-0 left-0"
+            className={`origin-top-left absolute top-0 left-0 ${
+              smoothCamera ? 'transition-transform duration-300 ease-out' : ''
+            }`}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
             }}
@@ -2534,6 +2577,10 @@ export default function App() {
             canvasCommentsMode={canvasCommentsMode}
             onCycleCanvasCommentsMode={cycleCanvasCommentsMode}
             onSelectComment={focusComment}
+            onFocusFrame={(fid) => {
+              const target = project?.frames.find((f) => f.id === fid);
+              if (target) focusFrame(target);
+            }}
             onToggleResolve={handleToggleResolve}
             onDeleteComment={handleDeleteComment}
             onCollapse={() => setRightSidebarOpen(false)}
