@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
-  Globe,
   Maximize2,
   Minimize2,
   Monitor,
@@ -1078,63 +1077,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               : 'bg-[#252525]/95 border-white/10 text-zinc-300 hover:border-white/25'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <Globe className="w-4 h-4 text-blue-400 shrink-0" />
-            <span className="font-medium truncate max-w-[160px] text-sm">{frame.title}</span>
-            <div
-              className="relative shrink-0"
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={() => setShowSizeMenu((v) => !v)}
-                title="Cambiar tamaño de pantalla rápido"
-                className="flex items-center gap-1 px-2 py-1 rounded-md bg-black/30 hover:bg-white/10 border border-white/10 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <span>
-                  {frame.width}×{frame.height}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-              </button>
-              {showSizeMenu && (
-                <div className="absolute left-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
-                  {quickScreenSizes.map((opt) => {
-                    const isCurrent =
-                      frame.width === opt.width && frame.height === opt.height;
-                    return (
-                      <button
-                        key={`${opt.label}-${opt.width}`}
-                        type="button"
-                        onClick={() => {
-                          onUpdateFrame({
-                            ...frame,
-                            preset: opt.preset,
-                            width: opt.width,
-                            height: opt.height,
-                          });
-                          setShowSizeMenu(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer ${
-                          isCurrent
-                            ? 'bg-blue-600/20 text-blue-300 font-medium'
-                            : 'text-zinc-200 hover:bg-white/10'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        <span className="font-mono text-zinc-400">
-                          {opt.width}×{opt.height}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* URL bar + Browser Navigation (Back, Forward, Refresh) */}
+          {/* URL bar + Browser Navigation (Back, Forward, Refresh) + Viewport selector */}
           <div
-            className="flex items-center gap-1.5 flex-1 max-w-[360px]"
+            className="flex items-center gap-1.5 flex-1 min-w-0 max-w-[460px]"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
@@ -1174,6 +1119,52 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 className="w-full bg-black/35 border border-white/10 rounded-md px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
               />
             </form>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowSizeMenu((v) => !v)}
+                title="Cambiar tamaño de pantalla rápido"
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-black/30 hover:bg-white/10 border border-white/10 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <span>
+                  {frame.width}×{frame.height}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+              </button>
+              {showSizeMenu && (
+                <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-lg shadow-2xl p-1 z-40">
+                  {quickScreenSizes.map((opt) => {
+                    const isCurrent =
+                      frame.width === opt.width && frame.height === opt.height;
+                    return (
+                      <button
+                        key={`${opt.label}-${opt.width}`}
+                        type="button"
+                        onClick={() => {
+                          onUpdateFrame({
+                            ...frame,
+                            preset: opt.preset,
+                            width: opt.width,
+                            height: opt.height,
+                          });
+                          setShowSizeMenu(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer ${
+                          isCurrent
+                            ? 'bg-blue-600/20 text-blue-300 font-medium'
+                            : 'text-zinc-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="font-mono text-zinc-400">
+                          {opt.width}×{opt.height}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Quick actions */}
