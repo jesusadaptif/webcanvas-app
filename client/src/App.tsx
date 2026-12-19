@@ -1400,11 +1400,13 @@ export default function App() {
     groupSelected: handleGroupSelectedFrames,
     ungroupSelected: () => {
       if (!project) return;
-      const targetGroup = (project.groups || []).find((g) =>
-        g.frameIds.some((id) => selectedFrameIds.includes(id)),
-      );
+      const groups = project.groups || [];
+      const targetGroup =
+        (selectedGroupId ? groups.find((g) => g.id === selectedGroupId) : undefined) ||
+        groups.find((g) => g.frameIds.some((id) => selectedFrameIds.includes(id)));
       if (targetGroup) {
         handleUngroup(targetGroup.id);
+        setSelectedGroupId(null);
       }
     },
   };
