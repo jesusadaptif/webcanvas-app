@@ -3,6 +3,7 @@ import { Layers } from 'lucide-react';
 import { PageContextMenu } from './PageContextMenu';
 import { ProjectPickerSubmenu } from './ProjectPickerSubmenu';
 import type { ProjectSummary, WebFrame, WebFrameGroup } from '../types';
+import { useI18n } from '../i18n';
 
 interface CanvasContextMenusProps {
   contextMenu: {
@@ -54,6 +55,7 @@ export const CanvasContextMenus: React.FC<CanvasContextMenusProps> = ({
   onCopyFrameToProject,
   onCopyGroupToProject,
 }) => {
+  const { t } = useI18n();
   const frameGroup = contextMenuFrame
     ? groups.find((g) => g.frameIds.includes(contextMenuFrame.id))
     : undefined;
@@ -128,12 +130,12 @@ export const CanvasContextMenus: React.FC<CanvasContextMenusProps> = ({
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-left cursor-pointer text-amber-300"
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Desagrupar</span>
+              <span>{t.ungroup}</span>
             </button>
             {otherProjects && otherProjects.length > 0 && onCopyGroupToProject && (
               <ProjectPickerSubmenu
                 className="mt-0.5"
-                label="Copiar grupo"
+                label={t.copyGroup}
                 projects={otherProjects}
                 onSelect={(targetId) => {
                   onCopyGroupToProject(targetGroup.id, targetId);

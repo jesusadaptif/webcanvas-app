@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ProjectPickerSubmenu } from './ProjectPickerSubmenu';
 import type { ProjectSummary, WebFrame } from '../types';
+import { useI18n } from '../i18n';
 
 interface PageContextMenuProps {
   frame: WebFrame;
@@ -48,6 +49,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
   otherProjects = [],
   onCopyToProject,
 }) => {
+  const { t } = useI18n();
   useEffect(() => {
     const close = () => onClose();
     const onKeyDown = (e: KeyboardEvent) => {
@@ -81,13 +83,13 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
     >
       <div className="px-2.5 py-1.5 text-[11px] font-semibold text-zinc-400 truncate border-b border-white/10 mb-1 flex items-center justify-between gap-2">
         <span className="truncate">
-          {selectedCount > 1 ? `${selectedCount} páginas seleccionadas` : frame.title}
+          {selectedCount > 1 ? `${selectedCount} ${t.selectedPages}` : frame.title}
         </span>
       </div>
 
       <MenuItem
         icon={<MessageSquare className="w-3.5 h-3.5 text-blue-400" />}
-        label="Agregar comentario aquí"
+        label={t.addCommentHere}
         shortcut="C"
         onClick={() => {
           onComment();
@@ -99,7 +101,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
 
       <MenuItem
         icon={<RotateCw className="w-3.5 h-3.5 text-zinc-400" />}
-        label={selectedCount > 1 ? `Recargar páginas (${selectedCount})` : 'Recargar página'}
+        label={selectedCount > 1 ? `${t.reloadPages} (${selectedCount})` : t.reload}
         onClick={() => {
           onReload();
           onClose();
@@ -110,11 +112,11 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
         label={
           selectedCount > 1
             ? frame.hasMobile
-              ? `Ocultar vista Mobile (${selectedCount})`
-              : `Incluir vista Mobile (${selectedCount})`
+              ? `${t.hideMobileView} (${selectedCount})`
+              : `${t.includeMobileView} (${selectedCount})`
             : frame.hasMobile
-              ? 'Ocultar vista Mobile'
-              : 'Incluir vista Mobile'
+              ? t.hideMobileView
+              : t.includeMobileView
         }
         onClick={() => {
           onToggleMobile();
@@ -123,7 +125,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
       />
       <MenuItem
         icon={<CopyPlus className="w-3.5 h-3.5 text-zinc-400" />}
-        label={selectedCount > 1 ? `Duplicar páginas (${selectedCount})` : 'Duplicar página'}
+        label={selectedCount > 1 ? `${t.duplicatePages} (${selectedCount})` : t.duplicatePage}
         onClick={() => {
           onDuplicate();
           onClose();
@@ -141,8 +143,8 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
         }
         label={
           canGroupCount && canGroupCount >= 2
-            ? `Agrupar (${canGroupCount} páginas)`
-            : 'Agrupar'
+            ? `${t.groupSelected} (${canGroupCount} ${t.pagesCount})`
+            : t.groupSelected
         }
         shortcut="Ctrl+G"
         disabled={!onGroupSelected || !canGroupCount || canGroupCount < 2}
@@ -161,7 +163,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
             }`}
           />
         }
-        label={groupName ? `Desagrupar "${groupName}"` : 'Desagrupar'}
+        label={groupName ? `${t.ungroup} "${groupName}"` : t.ungroup}
         shortcut="Ctrl+⇧+G"
         disabled={!onUngroup}
         onClick={() => {
@@ -173,7 +175,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
       />
       {otherProjects.length > 0 && onCopyToProject && (
         <ProjectPickerSubmenu
-          label="Copiar a proyecto"
+          label={t.copyToProject}
           projects={otherProjects}
           onSelect={(targetId) => {
             onCopyToProject(targetId);
@@ -183,7 +185,7 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
       )}
       <MenuItem
         icon={<ExternalLink className="w-3.5 h-3.5 text-zinc-400" />}
-        label="Abrir en nueva pestaña"
+        label={t.openNewTab}
         onClick={() => {
           window.open(frame.url, '_blank', 'noopener,noreferrer');
           onClose();
@@ -194,8 +196,8 @@ export const PageContextMenu: React.FC<PageContextMenuProps> = ({
 
       <MenuItem
         icon={<Trash2 className="w-3.5 h-3.5 text-red-400" />}
-        label={selectedCount > 1 ? `Borrar páginas (${selectedCount})` : 'Borrar página'}
-        shortcut="Supr"
+        label={selectedCount > 1 ? `${t.deletePages} (${selectedCount})` : t.deletePage}
+        shortcut="Del"
         danger
         onClick={() => {
           onDelete();

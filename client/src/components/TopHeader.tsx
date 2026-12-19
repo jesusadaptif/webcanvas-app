@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { getAuthorInitials, type CommentThread } from '../types';
+import { useI18n } from '../i18n';
 
 interface TopHeaderProps {
   projectId: string;
@@ -92,6 +93,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onOpenShortcuts,
   onOpenQuickSearch,
 }) => {
+  const { lang, toggleLang, t } = useI18n();
   const headerRef = useRef<HTMLElement>(null);
   const headerLeftRef = useRef<HTMLDivElement>(null);
   const headerRightRef = useRef<HTMLDivElement>(null);
@@ -171,7 +173,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             className="wc-btn-primary shadow-sm whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Agregar Web</span>
+            <span>{t.addWeb}</span>
           </button>
         </div>
 
@@ -181,7 +183,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             type="button"
             onClick={onOpenIdentityModal}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-xs shrink-0 whitespace-nowrap cursor-pointer"
-            title="Cambiar tu nombre y color de colaborador"
+            title={t.profileTitle}
           >
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -196,7 +198,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               onClick={() => setShowNotifications((v) => !v)}
               className="relative flex items-center justify-center p-1.5 rounded-md bg-black/25 hover:bg-black/40 border border-white/10 text-zinc-300 hover:text-white cursor-pointer"
-              title="Notificaciones de menciones"
+              title={t.notificationsTitle}
             >
               <Bell className="w-3.5 h-3.5" />
               {unreadMentionsCount > 0 && (
@@ -389,12 +391,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             {copiedLink ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>¡Copiado!</span>
+                <span>{t.copied}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 shrink-0" />
-                <span>Compartir</span>
+                <span>{t.share}</span>
               </>
             )}
           </button>
@@ -403,12 +405,17 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           <div className="flex items-center gap-0.5 bg-black/30 border border-white/10 rounded-lg px-1 py-0.5 text-xs shrink-0 whitespace-nowrap">
             <button
               type="button"
+              onClick={toggleLang}
+              title={lang === 'en' ? 'Switch language to Spanish' : 'Cambiar idioma a inglés'}
+              className="px-2 py-1 rounded-md text-[10px] font-bold tracking-wide text-zinc-200 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+            >
+              {lang === 'en' ? 'EN' : 'ES'}
+            </button>
+            <div className="w-px h-3.5 bg-white/10 mx-0.5" />
+            <button
+              type="button"
               onClick={onToggleCanvasTheme}
-              title={
-                canvasTheme === 'dark'
-                  ? 'Cambiar fondo del canvas a modo claro'
-                  : 'Cambiar fondo del canvas a modo oscuro'
-              }
+              title={canvasTheme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}
               className="wc-btn-icon"
             >
               {canvasTheme === 'dark' ? (
@@ -420,18 +427,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <button
               type="button"
               onClick={onOpenQuickSearch}
-              title="Buscar páginas y comentarios (Ctrl+K)"
+              title={t.searchPlaceholder}
               className="wc-btn-icon"
             >
               <Search className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenShortcuts}
-              title="Atajos de teclado (?)"
-              className="wc-btn-icon"
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

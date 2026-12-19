@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Layers } from 'lucide-react';
 import { GROUP_COLORS, type WebFrame, type WebFrameGroup } from '../types';
+import { useI18n } from '../i18n';
 
 interface FrameGroupBoxProps {
   group: WebFrameGroup;
@@ -8,6 +9,9 @@ interface FrameGroupBoxProps {
   isSelected?: boolean;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
+  isDetaching?: boolean;
+  detachingFrameId?: string | null;
+  elasticBox?: { left: number; top: number; width: number; height: number } | null;
   openCommentsCount?: number;
   resolvedCommentsCount?: number;
   getFrameSpan: (f: WebFrame) => { w: number; h: number };
@@ -19,12 +23,18 @@ interface FrameGroupBoxProps {
   onUngroup: (groupId: string) => void;
 }
 
+/**
+ * Full group container UI used to group any combination of pages and viewports.
+ */
 export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   group,
   members,
   isSelected = false,
   isPreSelected = false,
   isDropTarget = false,
+  isDetaching = false,
+  detachingFrameId = null,
+  elasticBox = null,
   openCommentsCount = 0,
   resolvedCommentsCount = 0,
   getFrameSpan,
@@ -35,18 +45,31 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   onSetGroupColor,
   onUngroup,
 }) => {
+  const { t } = useI18n();
   const [showColorPicker, setShowColorPicker] = useState(false);
   if (members.length < 2) return null;
 
   const groupHex = group.color || GROUP_COLORS[0].hex;
 
-  const minX = Math.min(...members.map((f) => f.x));
-  const minY = Math.min(...members.map((f) => f.y));
-  const maxX = Math.max(...members.map((f) => f.x + getFrameSpan(f).w));
-  const maxY = Math.max(...members.map((f) => f.y + getFrameSpan(f).h));
+  // Step 4 (detached): visually shrink box around remaining members while dragged page pops out
+  const visibleMembers =
+    isDetaching && detachingFrameId
+      ? members.filter((f) => f.id !== detachingFrameId)
+      : members;
+  const activeMembers = visibleMembers.length > 0 ? visibleMembers : members;
+
+  const minX = Math.min(...activeMembers.map((f) => f.x));
+  const minY = Math.min(...activeMembers.map((f) => f.y));
+  const maxX = Math.max(...activeMembers.map((f) => f.x + getFrameSpan(f).w));
+  const maxY = Math.max(...activeMembers.map((f) => f.y + getFrameSpan(f).h));
   const padX = 40;
   const padTop = 78;
   const padBottom = 40;
+
+  const boxLeft = elasticBox && !isDetaching ? elasticBox.left : minX - padX;
+  const boxTop = elasticBox && !isDetaching ? elasticBox.top : minY - padTop;
+  const boxWidth = elasticBox && !isDetaching ? elasticBox.width : maxX - minX + padX * 2;
+  const boxHeight = elasticBox && !isDetaching ? elasticBox.height : maxY - minY + padTop + padBottom;
 
   const totalComments = openCommentsCount + resolvedCommentsCount;
   const resolvedPct =
@@ -61,10 +84,10 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
         onContextMenuGroup(group.id, e.clientX, e.clientY);
       }}
       style={{
-        left: minX - padX,
-        top: minY - padTop,
-        width: maxX - minX + padX * 2,
-        height: maxY - minY + padTop + padBottom,
+        left: boxLeft,
+        top: boxTop,
+        width: boxWidth,
+        height: boxHeight,
         borderColor: isPreSelected || isDropTarget
           ? '#60a5fa'
           : isSelected
@@ -81,10 +104,12 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
             ? `0 0 0 2px ${groupHex}55, 0 18px 40px -12px rgba(0,0,0,0.45)`
             : undefined,
       }}
-      className={`absolute z-0 rounded-2xl border-2 cursor-move transition-[border-color,background-color,box-shadow] duration-150 ${
-        isSelected || isPreSelected || isDropTarget
-          ? 'border-solid'
-          : 'border-dashed hover:border-blue-400/80'
+      className={`absolute z-0 rounded-2xl border-2 cursor-move transition-[left,top,width,height,border-color,background-color,box-shadow,opacity] duration-150 ${
+        isDetaching
+          ? 'opacity-45 border-dashed'
+          : isSelected || isPreSelected || isDropTarget
+            ? 'border-solid'
+            : 'border-dashed hover:border-blue-400/80'
       }`}
     >
       <div
@@ -100,7 +125,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => setShowColorPicker((v) => !v)}
-                title="Cambiar color del grupo"
+                title={t.changeGroupColor}
                 className="flex items-center gap-1 p-1 rounded-md hover:bg-white/10 cursor-pointer"
               >
                 <span
@@ -145,12 +170,12 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
             className="bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-1.5 py-0.5 text-xs font-semibold text-white focus:outline-none w-36"
           />
           <span className="text-[11px] text-zinc-400 shrink-0">
-            {members.length} páginas
+            {members.length} {t.pagesCount}
           </span>
           {totalComments > 0 && (
             <div
               className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-black/30 border border-white/10 shrink-0"
-              title={`${resolvedCommentsCount} resueltos de ${totalComments} comentarios`}
+              title={`${resolvedCommentsCount}/${totalComments}`}
             >
               <div className="w-12 h-1.5 rounded-full bg-zinc-700 overflow-hidden">
                 <div
@@ -168,10 +193,10 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => onUngroup(group.id)}
-          title="Desagrupar y devolver páginas a su estado original"
+          title={t.ungroupTooltip}
           className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-red-500/20 text-zinc-200 hover:text-red-300 text-[11px] font-medium cursor-pointer shrink-0"
         >
-          Desagrupar
+          {t.ungroup}
         </button>
       </div>
     </div>

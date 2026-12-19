@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Keyboard, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface ShortcutsModalProps {
   onClose: () => void;
@@ -23,6 +24,7 @@ const SHORTCUT_ITEMS: Array<{ keys: string; desc: string }> = [
 ];
 
 export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -43,7 +45,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Keyboard className="w-4 h-4 text-blue-400" />
-            <h3 className="wc-panel-title">Atajos de teclado y navegación</h3>
+            <h3 className="wc-panel-title">{t.shortcutsTitle}</h3>
           </div>
           <button
             type="button"

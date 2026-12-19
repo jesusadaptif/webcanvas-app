@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Globe, MessageSquare, Search, X } from 'lucide-react';
 import { COMMENT_TAGS, type CommentThread, type WebFrame } from '../types';
+import { useI18n } from '../i18n';
 
 interface QuickSearchModalProps {
   frames: WebFrame[];
@@ -17,6 +18,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   onSelectComment,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -116,7 +118,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Buscar páginas, URLs, comentarios, autores o etiquetas..."
+            placeholder={t.searchModalPlaceholder}
             className="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
           <button
@@ -131,7 +133,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         <div className="max-h-96 overflow-y-auto p-2 space-y-3">
           {matchingFrames.length === 0 && matchingComments.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-8">
-              No se encontraron páginas ni comentarios con "{query}".
+              {t.noSearchResults} "{query}".
             </p>
           ) : (
             <>

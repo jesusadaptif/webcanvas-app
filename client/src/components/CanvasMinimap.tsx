@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Map as MapIcon, Minus } from 'lucide-react';
 import type { WebFrame, WebFrameGroup } from '../types';
+import { useI18n } from '../i18n';
 
 interface CanvasMinimapProps {
   frames: WebFrame[];
@@ -25,6 +26,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
   getFrameSpan,
   onPanToWorld,
 }) => {
+  const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('webcanvas_minimap_collapsed');
@@ -107,7 +109,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
         type="button"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => setMinimapCollapsed(false)}
-        title="Mostrar minimap del canvas"
+        title={t.showMap}
         aria-hidden={!collapsed}
         tabIndex={collapsed ? 0 : -1}
         className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium cursor-pointer transition-all duration-200 ease-out origin-bottom-left ${
@@ -121,7 +123,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
         }`}
       >
         <MapIcon className="w-3.5 h-3.5 text-blue-400" />
-        <span>Mapa</span>
+        <span>{t.map}</span>
       </button>
 
       <div
@@ -144,7 +146,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
               : 'border-white/10 bg-black/25 text-zinc-400'
           }`}
         >
-          <span className="text-[10px] font-semibold uppercase tracking-wider">Mapa</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wider">{t.map}</span>
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
@@ -152,7 +154,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
               e.stopPropagation();
               setMinimapCollapsed(true);
             }}
-            title="Ocultar minimap"
+            title={t.hideMap}
             className={`p-0.5 rounded cursor-pointer ${
               isLight
                 ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/80'
@@ -164,7 +166,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
         </div>
         <div
           onPointerDown={handlePointer}
-          title="Minimap del canvas (clic o arrastra para navegar)"
+          title={t.mapDragHint}
           style={{ width: mapW, height: mapH }}
           className="relative flex-1 cursor-crosshair overflow-hidden"
         >

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Monitor, Smartphone, Tablet, X } from 'lucide-react';
 import { VIEWPORT_PRESETS, type ViewportPreset } from '../types';
+import { useI18n } from '../i18n';
 
 interface AddFrameModalProps {
   onClose: () => void;
@@ -13,6 +14,7 @@ interface AddFrameModalProps {
 }
 
 export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) => {
+  const { t } = useI18n();
   const [url, setUrl] = useState('https://example.com');
   const [title, setTitle] = useState('');
   const [selectedPresets, setSelectedPresets] = useState<
@@ -93,7 +95,7 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="wc-panel-title">Agregar Page Web</h3>
+          <h3 className="wc-panel-title">{t.addWebTitle}</h3>
           <button
             type="button"
             onClick={onClose}
@@ -106,7 +108,7 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-              URL de la página web
+              {t.urlLabel}
             </label>
             <input
               type="text"
@@ -120,7 +122,7 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Nombre de la page (opcional)
+              {t.pageNameLabel}
             </label>
             <input
               type="text"
@@ -133,7 +135,7 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Vistas a crear
+              {t.viewsToCreate}
             </label>
             <div className="grid grid-cols-3 gap-2">
               {(['desktop', 'tablet', 'mobile'] as const).map((key) => {
@@ -165,7 +167,7 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
               })}
             </div>
             <p className="text-[11px] text-zinc-500 mt-1.5">
-              Marca solo las versiones que quieras crear. Mobile no se agrega automáticamente.
+              {t.viewsHelper}
             </p>
           </div>
 
@@ -175,14 +177,14 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
               onClick={onClose}
               className="wc-btn-secondary"
             >
-              Cancelar
+              {t.cancel}
             </button>
             <button
               type="submit"
               disabled={checkingProxy}
               className="wc-btn-primary"
             >
-              {checkingProxy ? 'Analizando…' : 'Agregar Page'}
+              {checkingProxy ? t.analyzing : t.addPageBtn}
             </button>
           </div>
         </form>

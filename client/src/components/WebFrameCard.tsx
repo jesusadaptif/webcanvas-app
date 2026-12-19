@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ExternalLink,
   ImagePlus,
+  Layers,
   Maximize2,
   Minimize2,
   Monitor,
@@ -28,8 +29,8 @@ import {
 } from './MentionHelpers';
 import { FrameExportMenu } from './FrameExportMenu';
 import { FrameSizeMenu } from './FrameSizeMenu';
+import { useI18n } from '../i18n';
 import {
-  COMMENT_TAGS,
   VIEWPORT_PRESETS,
   getAuthorInitials,
   type CanvasTool,
@@ -51,6 +52,7 @@ interface WebFrameCardProps {
   isParentGroupSelected?: boolean;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
+  isDetaching?: boolean;
   activeCommentId: string | null;
   mentionSuggestions?: string[];
   draftPin: { frameId: string; x: number; y: number; width?: number; height?: number } | null;
@@ -92,6 +94,8 @@ interface WebFrameCardProps {
   onCancelDraft: () => void;
   onReplyComment: (commentId: string, text: string) => void;
   onToggleResolveComment: (commentId: string) => void;
+  onDeleteComment?: (commentId: string) => void;
+  currentUserName?: string;
   onUpdateComment: (comment: CommentThread) => void;
   onReassignComment?: (comment: CommentThread, worldX: number, worldY: number) => void;
   onUndo?: () => void;
@@ -109,6 +113,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   isParentGroupSelected = false,
   isPreSelected = false,
   isDropTarget = false,
+  isDetaching = false,
   activeCommentId,
   mentionSuggestions = [],
   draftPin,
@@ -131,11 +136,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onCancelDraft,
   onReplyComment,
   onToggleResolveComment,
+  onDeleteComment,
+  currentUserName,
   onUpdateComment,
   onReassignComment,
   onUndo,
   onRedo,
 }) => {
+  const { t } = useI18n();
   const [urlInput, setUrlInput] = useState(frame.url);
   const [mobileUrlInput, setMobileUrlInput] = useState(frame.mobileUrl || frame.url);
   const [reloadKey, setReloadKey] = useState(0);
@@ -1093,22 +1101,75 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         </div>
       )}
       <div
-        className={`relative rounded-2xl transition-[width,height,box-shadow] duration-150 ${
-          frame.hasMobile ? 'bg-[#18181b] shadow-2xl' : 'overflow-visible shadow-2xl'
+        className={`relative rounded-2xl transition-[width,height,box-shadow,transform] duration-150 ${
+          frame.hasMobile
+            ? `border-2 ${
+                isSelected ? 'border-solid border-blue-400' : 'border-dashed border-blue-400/50 hover:border-blue-400/80'
+              } bg-blue-500/[0.04] shadow-2xl overflow-visible`
+            : 'overflow-visible shadow-2xl'
         } ${
-          isPreSelected || isDropTarget
-            ? 'ring-2 ring-blue-400 shadow-[0_0_0_4px_rgba(96,165,250,0.28)]'
-            : isSelected
-              ? 'ring-2 ring-blue-500'
-              : allowIndividualHover
-                ? 'ring-1 ring-white/15 hover:ring-2 hover:ring-blue-400/70'
-                : 'ring-1 ring-white/15'
+          isDetaching
+            ? 'ring-2 ring-amber-400 shadow-[0_24px_60px_rgba(0,0,0,0.65)] scale-[1.01]'
+            : isPreSelected || isDropTarget
+              ? 'ring-2 ring-blue-400 shadow-[0_0_0_4px_rgba(96,165,250,0.28)]'
+              : isSelected && !frame.hasMobile
+                ? 'ring-2 ring-blue-500'
+                : !frame.hasMobile && allowIndividualHover
+                  ? 'ring-1 ring-white/15 hover:ring-2 hover:ring-blue-400/70'
+                  : !frame.hasMobile
+                    ? 'ring-1 ring-white/15'
+                    : ''
         }`}
         style={{
           width: totalWidth,
-          paddingTop: frame.hasMobile ? containerPad : 0,
+          paddingTop: 0,
         }}
       >
+      {frame.hasMobile && (() => {
+        const resolvedCount = comments.filter((c) => c.resolved).length;
+        const totalComments = comments.length;
+        const resolvedPct = totalComments > 0 ? Math.round((resolvedCount / totalComments) * 100) : 0;
+        return (
+          <div
+            onPointerDown={handleHeaderPointerDown}
+            className="flex items-center justify-between gap-2 px-3 py-1.5 mb-[40px] border-b border-blue-400/30 bg-[#252525]/90 rounded-t-2xl cursor-move"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-400 border border-white/30 shrink-0" />
+              <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              <span className="text-xs font-semibold text-white truncate max-w-[200px]">
+                {frame.title}
+              </span>
+              <span className="text-[11px] text-zinc-400 shrink-0">
+                2 {t.viewsCount}
+              </span>
+              {totalComments > 0 && (
+                <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-black/30 border border-white/10 shrink-0">
+                  <div className="w-12 h-1.5 rounded-full bg-zinc-700 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-300"
+                      style={{ width: `${resolvedPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-300">
+                    {resolvedCount}/{totalComments}
+                  </span>
+                </div>
+              )}
+            </div>
+            {onToggleSeparateViews && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onToggleSeparateViews(frame)}
+                className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-red-500/20 text-zinc-200 hover:text-red-300 text-[11px] font-medium cursor-pointer shrink-0"
+              >
+                {t.separate}
+              </button>
+            )}
+          </div>
+        );
+      })()}
       <div
         className="flex items-start mb-0"
         style={{
@@ -1143,7 +1204,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           >
             <button
               type="button"
-              title="Atrás"
+              title={t.back}
               onClick={handleGoBack}
               className={`wc-btn-icon shrink-0 transition-opacity ${
                 canGoBack ? 'opacity-100' : 'opacity-40 hover:opacity-80'
@@ -1153,7 +1214,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             </button>
             <button
               type="button"
-              title="Adelante"
+              title={t.forward}
               onClick={handleGoForward}
               className={`wc-btn-icon shrink-0 transition-opacity ${
                 canGoForward ? 'opacity-100' : 'opacity-40 hover:opacity-80'
@@ -1163,7 +1224,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             </button>
             <button
               type="button"
-              title="Recargar página (Refresh)"
+              title={t.reload}
               onClick={handleRefresh}
               className="wc-btn-icon shrink-0"
             >
@@ -1185,7 +1246,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               open={showSizeMenu}
               align="right"
               accent="blue"
-              title="Cambiar tamaño de pantalla rápido"
+              title={t.quickSizeTitle}
               onToggle={() => setShowSizeMenu((v) => !v)}
               onSelect={(opt) => {
                 onUpdateFrame({
@@ -1250,39 +1311,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
             <div className="w-px h-4 bg-white/10 mx-0.5" />
 
-            {(frame.hasMobile || canMergeViews) && onToggleSeparateViews && (
-              <button
-                type="button"
-                title={
-                  frame.hasMobile
-                    ? 'Separar vistas Desktop y Mobile de esta página'
-                    : 'Juntar vistas Desktop y Mobile de esta página'
-                }
-                onClick={() => onToggleSeparateViews(frame)}
-                className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 border cursor-pointer ${
-                  !frame.hasMobile
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                    : 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
-                }`}
-              >
-                {frame.hasMobile ? (
-                  <>
-                    <UnfoldHorizontal className="w-3.5 h-3.5" />
-                    <span>Separar</span>
-                  </>
-                ) : (
-                  <>
-                    <FoldHorizontal className="w-3.5 h-3.5" />
-                    <span>Juntar</span>
-                  </>
-                )}
-              </button>
-            )}
-
             <div className="relative">
               <button
                 type="button"
-                title="Duplicar frame en otra resolución"
+                title={t.duplicateFrameTitle}
                 onClick={() => setShowDupMenu((v) => !v)}
                 className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white"
               >
@@ -1291,7 +1323,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               {showDupMenu && (
                 <div className="absolute right-0 top-7 w-44 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1 z-50">
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Duplicar como
+                    {t.duplicateAs}
                   </div>
                   {(['desktop', 'tablet', 'mobile'] as const).map((preset) => (
                     <button
@@ -1317,8 +1349,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               type="button"
               title={
                 isMainFullPage
-                  ? 'Restaurar altura anterior'
-                  : 'Ver página cargada completa (expandir altura)'
+                  ? t.fullPageRestore
+                  : t.fullPageExpand
               }
               onClick={() => handleToggleFullPage('main')}
               className={`p-1.5 rounded-md hover:bg-white/10 cursor-pointer ${
@@ -1345,7 +1377,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
             <button
               type="button"
-              title="Si la web bloquea la vista previa, mostrar estado vacío / subir captura"
+              title={t.embedBlockedTooltip}
               onClick={() => setEmbedBlocked((v) => !v)}
               className={`wc-btn-icon ${embedBlocked || frame.screenshotUrl ? 'text-amber-300 bg-amber-500/15' : ''}`}
             >
@@ -1362,7 +1394,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
             <button
               type="button"
-              title="Eliminar frame"
+              title={t.deleteFrame}
               onClick={() => onDeleteFrame(frame.id)}
               className="p-1.5 rounded-md hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
             >
@@ -1390,7 +1422,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             >
               <button
                 type="button"
-                title="Atrás (Mobile)"
+                title={t.backMobile}
                 onClick={() => {
                   try {
                     mobileIframeRef.current?.contentWindow?.history.back();
@@ -1404,7 +1436,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               </button>
               <button
                 type="button"
-                title="Adelante (Mobile)"
+                title={t.forwardMobile}
                 onClick={() => {
                   try {
                     mobileIframeRef.current?.contentWindow?.history.forward();
@@ -1418,7 +1450,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               </button>
               <button
                 type="button"
-                title="Recargar Mobile"
+                title={t.reloadMobile}
                 onClick={() => setMobileReloadKey((k) => k + 1)}
                 className="wc-btn-icon shrink-0"
               >
@@ -1451,7 +1483,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 open={showMobileSizeMenu}
                 align="right"
                 accent="blue"
-                title="Cambiar tamaño de vista Mobile"
+                title={t.quickMobileSizeTitle}
                 onToggle={() => setShowMobileSizeMenu((v) => !v)}
                 onSelect={(opt) => {
                   onUpdateFrame({
@@ -1468,8 +1500,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               type="button"
               title={
                 isMobileFullPage
-                  ? 'Restaurar altura Mobile anterior'
-                  : 'Ver página Mobile completa (expandir altura)'
+                  ? t.fullPageMobileRestore
+                  : t.fullPageMobileExpand
               }
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => handleToggleFullPage('mobile')}
@@ -1497,7 +1529,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
             <button
               type="button"
-              title="Ocultar vista Mobile"
+              title={t.hideMobileView}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onUpdateFrame({ ...frame, hasMobile: false })}
               className="p-1.5 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer shrink-0"
@@ -1566,10 +1598,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 </div>
                 <div className="space-y-1 max-w-xs">
                   <p className="text-sm font-semibold text-white">
-                    Esta web no permite vista previa en canvas
+                    {t.embedBlockedTitle}
                   </p>
                   <p className="text-xs text-zinc-400">
-                    Por políticas de seguridad del sitio (X-Frame-Options), no puede incrustarse directamente.
+                    {t.embedBlockedDesc}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 pt-1">
@@ -1579,7 +1611,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     className="wc-btn-primary"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
-                    <span>Subir captura</span>
+                    <span>{t.uploadScreenshot}</span>
                   </button>
                   <button
                     type="button"
@@ -1587,7 +1619,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     className="wc-btn-secondary"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Abrir web</span>
+                    <span>{t.openWeb}</span>
                   </button>
                 </div>
               </div>
@@ -1858,49 +1890,35 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        title={comment.resolved ? t.reopenComment : t.markResolved}
                         onClick={() => onToggleResolveComment(comment.id)}
-                        className={`px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 ${
+                        className={`p-1 rounded-md cursor-pointer transition-colors ${
                           comment.resolved
                             ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-white/10 text-zinc-200 hover:bg-emerald-500/20 hover:text-emerald-300'
+                            : 'text-zinc-400 hover:bg-emerald-500/20 hover:text-emerald-300'
                         }`}
                       >
-                        <Check className="w-3 h-3" />
-                        {comment.resolved ? 'Resuelto' : 'Resolver'}
+                        <Check className="w-3.5 h-3.5" />
                       </button>
+                      {onDeleteComment && (!currentUserName || comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
+                        <button
+                          type="button"
+                          title={t.deleteComment}
+                          onClick={() => onDeleteComment(comment.id)}
+                          className="p-1 rounded-md text-zinc-400 hover:bg-red-500/20 hover:text-red-400 cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
+                        title={t.close}
                         onClick={() => onSelectComment(null)}
-                        className="p-1 text-zinc-400 hover:text-white rounded"
+                        className="p-1 text-zinc-400 hover:text-white rounded-md cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1 mb-2">
-                    {COMMENT_TAGS.map((t) => {
-                      const active = comment.tag === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() =>
-                            onUpdateComment({
-                              ...comment,
-                              tag: active ? undefined : t.id,
-                            })
-                          }
-                          className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
-                            active
-                              ? t.activeClass
-                              : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          {t.label}
-                        </button>
-                      );
-                    })}
                   </div>
 
                   <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
@@ -1946,7 +1964,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Responder... (usa @ para mencionar)"
+                      placeholder={t.replyPlaceholder}
                       className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
                     />
                     <button
@@ -2008,31 +2026,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   setDraftText(applyMentionSelection(draftText, name))
                 }
               />
-              <div className="flex flex-wrap items-center gap-1 mb-2">
-                {COMMENT_TAGS.map((t) => {
-                  const active = draftTag === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setDraftTag(active ? undefined : t.id)}
-                      className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
-                        active
-                          ? t.activeClass
-                          : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
               <textarea
                 autoFocus
                 rows={2}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
-                placeholder="Escribe tu comentario... (usa @ para mencionar)"
+                placeholder={t.commentPlaceholder}
                 className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
@@ -2078,7 +2077,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         {tool === 'select' && (
           <div
             onPointerDown={handleResizePointerDown}
-            title="Arrastrar para redimensionar"
+            title={t.resizeTooltip}
             className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-white border-2 border-blue-500 cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity z-20"
           />
         )}

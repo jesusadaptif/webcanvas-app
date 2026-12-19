@@ -1,5 +1,6 @@
 import React from 'react';
 import { Camera } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface FrameExportMenuProps {
   viewport: 'main' | 'mobile';
@@ -21,6 +22,7 @@ export const FrameExportMenu: React.FC<FrameExportMenuProps> = ({
   onToggle,
   onExport,
 }) => {
+  const { t } = useI18n();
   const isMobile = viewport === 'mobile';
   return (
     <div
@@ -29,11 +31,7 @@ export const FrameExportMenu: React.FC<FrameExportMenuProps> = ({
     >
       <button
         type="button"
-        title={
-          isMobile
-            ? 'Exportar vista Mobile como PNG'
-            : 'Exportar vista Desktop como PNG'
-        }
+        title={isMobile ? t.exportMobilePng : t.exportDesktopPng}
         disabled={disabled}
         onClick={onToggle}
         className={`wc-btn-icon ${exporting ? 'opacity-50 animate-pulse' : ''}`}
@@ -47,7 +45,7 @@ export const FrameExportMenu: React.FC<FrameExportMenuProps> = ({
             onClick={() => onExport(false)}
             className="w-full text-left px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
           >
-            Vista actual (PNG)
+            {t.exportCurrentView}
           </button>
           <button
             type="button"
@@ -58,7 +56,7 @@ export const FrameExportMenu: React.FC<FrameExportMenuProps> = ({
                 : 'text-blue-300 hover:bg-blue-500/15'
             }`}
           >
-            Página completa (PNG)
+            {t.exportFullPage}
           </button>
         </div>
       )}

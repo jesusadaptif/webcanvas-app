@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, MessageSquare, Send, X } from 'lucide-react';
+import { Check, MessageSquare, Send, Trash2, X } from 'lucide-react';
 import {
   MentionDropdown,
   applyMentionSelection,
@@ -8,11 +8,11 @@ import {
   useDraftStorage,
 } from './MentionHelpers';
 import {
-  COMMENT_TAGS,
   getAuthorInitials,
   type CommentTag,
   type CommentThread,
 } from '../types';
+import { useI18n } from '../i18n';
 
 interface CanvasCommentLayerProps {
   comments: CommentThread[];
@@ -34,6 +34,8 @@ interface CanvasCommentLayerProps {
   onCancelDraft: () => void;
   onReplyComment: (commentId: string, text: string) => void;
   onToggleResolveComment: (commentId: string) => void;
+  onDeleteComment?: (commentId: string) => void;
+  currentUserName?: string;
 }
 
 export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(({
@@ -50,7 +52,10 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
   onCancelDraft,
   onReplyComment,
   onToggleResolveComment,
+  onDeleteComment,
+  currentUserName,
 }) => {
+  const { t } = useI18n();
   const [draftText, setDraftText, clearDraftText] = useDraftStorage(
     'webcanvas_draft_new_canvas',
   );
@@ -316,49 +321,35 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        title={comment.resolved ? t.reopenComment : t.markResolved}
                         onClick={() => onToggleResolveComment(comment.id)}
-                        className={`px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 ${
+                        className={`p-1 rounded-md cursor-pointer transition-colors ${
                           comment.resolved
                             ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-white/10 text-zinc-200 hover:bg-emerald-500/20 hover:text-emerald-300'
+                            : 'text-zinc-400 hover:bg-emerald-500/20 hover:text-emerald-300'
                         }`}
                       >
-                        <Check className="w-3 h-3" />
-                        {comment.resolved ? 'Resuelto' : 'Resolver'}
+                        <Check className="w-3.5 h-3.5" />
                       </button>
+                      {onDeleteComment && (!currentUserName || comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
+                        <button
+                          type="button"
+                          title={t.deleteComment}
+                          onClick={() => onDeleteComment(comment.id)}
+                          className="p-1 rounded-md text-zinc-400 hover:bg-red-500/20 hover:text-red-400 cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
+                        title={t.close}
                         onClick={() => onSelectComment(null)}
-                        className="p-1 text-zinc-400 hover:text-white rounded"
+                        className="p-1 text-zinc-400 hover:text-white rounded-md cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1 mb-2">
-                    {COMMENT_TAGS.map((t) => {
-                      const active = comment.tag === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() =>
-                            onUpdateComment({
-                              ...comment,
-                              tag: active ? undefined : t.id,
-                            })
-                          }
-                          className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
-                            active
-                              ? t.activeClass
-                              : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          {t.label}
-                        </button>
-                      );
-                    })}
                   </div>
                   <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
                     {renderTextWithMentions(comment.text)}
@@ -397,7 +388,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Responder... (usa @ para mencionar)"
+                      placeholder={t.replyPlaceholder}
                       className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
                     />
                     <button
@@ -458,31 +449,12 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                   setDraftText(applyMentionSelection(draftText, name))
                 }
               />
-              <div className="flex flex-wrap items-center gap-1 mb-2">
-                {COMMENT_TAGS.map((t) => {
-                  const active = draftTag === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setDraftTag(active ? undefined : t.id)}
-                      className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors ${
-                        active
-                          ? t.activeClass
-                          : 'bg-black/25 border-white/10 text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
               <textarea
                 autoFocus
                 rows={2}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
-                placeholder="Escribe tu comentario... (usa @ para mencionar)"
+                placeholder={t.commentPlaceholder}
                 className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {

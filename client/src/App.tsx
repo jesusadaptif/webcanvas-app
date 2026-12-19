@@ -30,6 +30,7 @@ import { TopHeader } from './components/TopHeader';
 import { WebFrameCard } from './components/WebFrameCard';
 import { WelcomeIdentityModal } from './components/WelcomeIdentityModal';
 import { useProjectSync } from './hooks/useProjectSync';
+import { useI18n } from './i18n';
 import {
   VIEWPORT_PRESETS,
   getAuthorInitials,
@@ -123,6 +124,7 @@ function getOrCreateIdentity(): {
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [projectId, setProjectId] = useState<string>(() => {
     const id = getProjectIdFromUrl();
     if (window.location.pathname === '/') {
@@ -149,7 +151,25 @@ export default function App() {
 
   const [project, setProject] = useState<ProjectData | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
-  const [canvasCommentsMode, setCanvasCommentsMode] = useState<'all' | 'open' | 'hidden'>('all');
+  const [canvasCommentsMode, setCanvasCommentsMode] = useState<'all' | 'open' | 'hidden'>('open');
+  const [showResolvedComments, setShowResolvedComments] = useState(false);
+  const [detachingFrameId, setDetachingFrameId] = useState<string | null>(null);
+  const [detachingGroupId, setDetachingGroupId] = useState<string | null>(null);
+  const [elasticGroupBox, setElasticGroupBox] = useState<{
+    groupId: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const dragGroupOrigBoundsRef = useRef<{
+    groupId: string;
+    frameId: string;
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  } | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
   const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -1087,8 +1107,7 @@ export default function App() {
     w: f.width + (f.hasMobile ? (f.mobileWidth || 390) + 120 : 0),
     h:
       Math.max(f.height, f.hasMobile ? f.mobileHeight || 844 : 0) +
-      (f.hasMobile ? 80 : 0) +
-      48,
+      (f.hasMobile ? 162 : f.width < 680 ? 79 : 45),
   }), []);
 
   const handleFrameDragMove = useCallback((dragged: WebFrame | null) => {
@@ -1096,15 +1115,81 @@ export default function App() {
     if (!dragged || !proj) {
       setDropTargetFrameId(null);
       setDropTargetGroupId(null);
+      setDetachingFrameId(null);
+      setDetachingGroupId(null);
+      setElasticGroupBox(null);
+      dragGroupOrigBoundsRef.current = null;
       return;
     }
     const existingGroups = proj.groups || [];
     const ownGroup = existingGroups.find((g) => g.frameIds.includes(dragged.id));
     if (ownGroup) {
       setDropTargetFrameId(null);
-      setDropTargetGroupId(ownGroup.id);
+      setDropTargetGroupId(null);
+      if (
+        !dragGroupOrigBoundsRef.current ||
+        dragGroupOrigBoundsRef.current.frameId !== dragged.id ||
+        dragGroupOrigBoundsRef.current.groupId !== ownGroup.id
+      ) {
+        const allMembers = proj.frames.filter((f) => ownGroup.frameIds.includes(f.id));
+        if (allMembers.length > 0) {
+          dragGroupOrigBoundsRef.current = {
+            groupId: ownGroup.id,
+            frameId: dragged.id,
+            minX: Math.min(...allMembers.map((f) => f.x)) - 40,
+            minY: Math.min(...allMembers.map((f) => f.y)) - 78,
+            maxX: Math.max(...allMembers.map((f) => f.x + getFrameSpan(f).w)) + 40,
+            maxY: Math.max(...allMembers.map((f) => f.y + getFrameSpan(f).h)) + 40,
+          };
+        }
+      }
+      const orig = dragGroupOrigBoundsRef.current;
+      if (orig) {
+        const dSpan = getFrameSpan(dragged);
+        const overLeft = Math.max(0, orig.minX - dragged.x);
+        const overTop = Math.max(0, orig.minY - dragged.y);
+        const overRight = Math.max(0, dragged.x + dSpan.w - orig.maxX);
+        const overBottom = Math.max(0, dragged.y + dSpan.h - orig.maxY);
+        const maxOverflow = Math.max(overLeft, overTop, overRight, overBottom);
+        const interW = Math.max(0, Math.min(orig.maxX, dragged.x + dSpan.w) - Math.max(orig.minX, dragged.x));
+        const interH = Math.max(0, Math.min(orig.maxY, dragged.y + dSpan.h) - Math.max(orig.minY, dragged.y));
+        const outsidePct = 1 - (interW * interH) / Math.max(1, dSpan.w * dSpan.h);
+        const otherMembers = proj.frames.filter(
+          (f) => ownGroup.frameIds.includes(f.id) && f.id !== dragged.id,
+        );
+        const overlapsRemainingMember = otherMembers.some((other) => {
+          const oSpan = getFrameSpan(other);
+          const iw = Math.min(dragged.x + dSpan.w, other.x + oSpan.w) - Math.max(dragged.x, other.x);
+          const ih = Math.min(dragged.y + dSpan.h, other.y + oSpan.h) - Math.max(dragged.y, other.y);
+          return iw > 20 && ih > 20;
+        });
+        const isDetached = !overlapsRemainingMember && (maxOverflow > 55 || outsidePct > 0.5);
+        setDetachingFrameId(isDetached ? dragged.id : null);
+        setDetachingGroupId(isDetached ? ownGroup.id : null);
+        if (isDetached) {
+          setElasticGroupBox(null);
+        } else {
+          // Step 2 (locked inside limits) & Step 3 (0.55x elastic stretch resistance past edge)
+          const resistance = 0.55;
+          const left = orig.minX - overLeft * resistance;
+          const top = orig.minY - overTop * resistance;
+          const right = orig.maxX + overRight * resistance;
+          const bottom = orig.maxY + overBottom * resistance;
+          setElasticGroupBox({
+            groupId: ownGroup.id,
+            left,
+            top,
+            width: right - left,
+            height: bottom - top,
+          });
+        }
+      }
       return;
     }
+    setDetachingFrameId(null);
+    setDetachingGroupId(null);
+    setElasticGroupBox(null);
+    dragGroupOrigBoundsRef.current = null;
     const dSpan = getFrameSpan(dragged);
     const dLeft = dragged.x;
     const dTop = dragged.y;
@@ -1124,20 +1209,74 @@ export default function App() {
     }
     const targetGroup = existingGroups.find((g) => g.frameIds.includes(target.id));
     if (targetGroup) {
-      setDropTargetGroupId(targetGroup.id);
+      // Immediately absorb the dragged page into the target group as soon as overlap happens
+      pushUndoSnapshot(proj);
+      const updatedGroup: WebFrameGroup = {
+        ...targetGroup,
+        frameIds: [...targetGroup.frameIds, dragged.id],
+        savedPositions: {
+          ...(targetGroup.savedPositions || {}),
+          [dragged.id]: { x: dragged.x, y: dragged.y },
+        },
+      };
+      const nextGroups = existingGroups.map((g) =>
+        g.id === updatedGroup.id ? updatedGroup : g,
+      );
+      setProject({ ...proj, groups: nextGroups });
+      persistAtomicOp(proj.id, { op: 'group:upsert', group: updatedGroup });
+      const allMembers = proj.frames
+        .filter((f) => updatedGroup.frameIds.includes(f.id))
+        .map((f) => (f.id === dragged.id ? dragged : f));
+      dragGroupOrigBoundsRef.current = {
+        groupId: updatedGroup.id,
+        frameId: dragged.id,
+        minX: Math.min(...allMembers.map((f) => f.x)) - 40,
+        minY: Math.min(...allMembers.map((f) => f.y)) - 78,
+        maxX: Math.max(...allMembers.map((f) => f.x + getFrameSpan(f).w)) + 40,
+        maxY: Math.max(...allMembers.map((f) => f.y + getFrameSpan(f).h)) + 40,
+      };
+      setDropTargetGroupId(updatedGroup.id);
       setDropTargetFrameId(null);
     } else {
-      setDropTargetFrameId(target.id);
-      setDropTargetGroupId(null);
+      // Immediately group both pages as soon as the overlap threshold is reached
+      pushUndoSnapshot(proj);
+      const newGroup: WebFrameGroup = {
+        id: `grp-${Math.random().toString(36).slice(2, 8)}`,
+        name: 'Group',
+        frameIds: [target.id, dragged.id],
+        savedPositions: {
+          [target.id]: { x: target.x, y: target.y },
+          [dragged.id]: { x: dragged.x, y: dragged.y },
+        },
+      };
+      const nextGroups = [...existingGroups, newGroup];
+      setProject({ ...proj, groups: nextGroups });
+      persistAtomicOp(proj.id, { op: 'group:upsert', group: newGroup });
+      const allMembers = [target, dragged];
+      dragGroupOrigBoundsRef.current = {
+        groupId: newGroup.id,
+        frameId: dragged.id,
+        minX: Math.min(...allMembers.map((f) => f.x)) - 40,
+        minY: Math.min(...allMembers.map((f) => f.y)) - 78,
+        maxX: Math.max(...allMembers.map((f) => f.x + getFrameSpan(f).w)) + 40,
+        maxY: Math.max(...allMembers.map((f) => f.y + getFrameSpan(f).h)) + 40,
+      };
+      setDropTargetGroupId(newGroup.id);
+      setDropTargetFrameId(null);
     }
-  }, [getFrameSpan]);
+  }, [getFrameSpan, pushUndoSnapshot, persistAtomicOp]);
 
   const handleFrameDragEnd = useCallback((
     dragged: WebFrame,
     origPos: { x: number; y: number },
   ) => {
+    const origBounds = dragGroupOrigBoundsRef.current;
     setDropTargetFrameId(null);
     setDropTargetGroupId(null);
+    setDetachingFrameId(null);
+    setDetachingGroupId(null);
+    setElasticGroupBox(null);
+    dragGroupOrigBoundsRef.current = null;
     const proj = projectRef.current;
     if (!proj) return;
     const existingGroups = proj.groups || [];
@@ -1149,18 +1288,29 @@ export default function App() {
       );
       if (otherMembers.length === 0) return;
 
-      const minX = Math.min(...otherMembers.map((f) => f.x)) - 40;
-      const minY = Math.min(...otherMembers.map((f) => f.y)) - 78;
-      const maxX = Math.max(...otherMembers.map((f) => f.x + getFrameSpan(f).w)) + 40;
-      const maxY = Math.max(...otherMembers.map((f) => f.y + getFrameSpan(f).h)) + 40;
+      const minX = origBounds ? origBounds.minX : Math.min(...otherMembers.map((f) => f.x)) - 40;
+      const minY = origBounds ? origBounds.minY : Math.min(...otherMembers.map((f) => f.y)) - 78;
+      const maxX = origBounds ? origBounds.maxX : Math.max(...otherMembers.map((f) => f.x + getFrameSpan(f).w)) + 40;
+      const maxY = origBounds ? origBounds.maxY : Math.max(...otherMembers.map((f) => f.y + getFrameSpan(f).h)) + 40;
       const dSpan = getFrameSpan(dragged);
-      const centerX = dragged.x + dSpan.w / 2;
-      const centerY = dragged.y + dSpan.h / 2;
-      const isOutside =
-        centerX < minX || centerX > maxX || centerY < minY || centerY > maxY;
+      const overLeft = minX - dragged.x;
+      const overTop = minY - dragged.y;
+      const overRight = dragged.x + dSpan.w - maxX;
+      const overBottom = dragged.y + dSpan.h - maxY;
+      const maxOverflow = Math.max(0, overLeft, overTop, overRight, overBottom);
+      const interW = Math.max(0, Math.min(maxX, dragged.x + dSpan.w) - Math.max(minX, dragged.x));
+      const interH = Math.max(0, Math.min(maxY, dragged.y + dSpan.h) - Math.max(minY, dragged.y));
+      const outsidePct = 1 - (interW * interH) / Math.max(1, dSpan.w * dSpan.h);
+      const overlapsRemainingMember = otherMembers.some((other) => {
+        const oSpan = getFrameSpan(other);
+        const iw = Math.min(dragged.x + dSpan.w, other.x + oSpan.w) - Math.max(dragged.x, other.x);
+        const ih = Math.min(dragged.y + dSpan.h, other.y + oSpan.h) - Math.max(dragged.y, other.y);
+        return iw > 20 && ih > 20;
+      });
+      const isOutside = !overlapsRemainingMember && (maxOverflow > 55 || outsidePct > 0.5);
 
-      pushUndoSnapshot(proj);
       if (isOutside) {
+        pushUndoSnapshot(proj);
         const remainingIds = ownGroup.frameIds.filter((id) => id !== dragged.id);
         if (remainingIds.length <= 1) {
           const nextGroups = existingGroups.filter((g) => g.id !== ownGroup.id);
@@ -1181,7 +1331,7 @@ export default function App() {
         return;
       }
 
-      // Dropped inside own group: reorder members horizontally without ungrouping
+      // Dropped inside group: automatically align all members horizontally with 40px gap
       const allMembers = [...otherMembers, dragged].sort(
         (a, b) => (a.x + getFrameSpan(a).w / 2) - (b.x + getFrameSpan(b).w / 2),
       );
@@ -2186,10 +2336,9 @@ export default function App() {
 
   const visibleCanvasComments = useMemo(() => {
     const all = project?.comments || [];
-    if (canvasCommentsMode === 'hidden') return [];
-    if (canvasCommentsMode === 'open') return all.filter((c) => !c.resolved);
-    return all;
-  }, [project?.comments, canvasCommentsMode]);
+    if (showResolvedComments) return all;
+    return all.filter((c) => !c.resolved);
+  }, [project?.comments, showResolvedComments]);
 
   const commentsByFrame = useMemo(() => {
     const map: Record<string, CommentThread[]> = {};
@@ -2382,6 +2531,9 @@ export default function App() {
                   isSelected={selectedGroupId === group.id}
                   isPreSelected={preSelectedGroupIds.has(group.id)}
                   isDropTarget={dropTargetGroupId === group.id}
+                  isDetaching={detachingGroupId === group.id}
+                  detachingFrameId={detachingGroupId === group.id ? detachingFrameId : null}
+                  elasticBox={elasticGroupBox?.groupId === group.id ? elasticGroupBox : null}
                   openCommentsCount={openCount}
                   resolvedCommentsCount={resolvedCount}
                   getFrameSpan={getFrameSpan}
@@ -2415,6 +2567,7 @@ export default function App() {
                 isParentGroupSelected={Boolean(parentGroup && selectedGroupId === parentGroup.id)}
                 isPreSelected={preSelectedFrameIds.has(frame.id)}
                 isDropTarget={dropTargetFrameId === frame.id}
+                isDetaching={detachingFrameId === frame.id}
                 activeCommentId={activeCommentId}
                 mentionSuggestions={mentionSuggestions}
                 draftPin={draftPin}
@@ -2437,6 +2590,8 @@ export default function App() {
                 onCancelDraft={handleCancelDraft}
                 onReplyComment={handleReplyComment}
                 onToggleResolveComment={handleToggleResolve}
+                onDeleteComment={handleDeleteComment}
+                currentUserName={userName}
                 onUpdateComment={handleUpdateComment}
                 onReassignComment={handleReassignComment}
                 onUndo={handleUndo}
@@ -2473,6 +2628,8 @@ export default function App() {
               onCancelDraft={handleCancelDraft}
               onReplyComment={handleReplyComment}
               onToggleResolveComment={handleToggleResolve}
+              onDeleteComment={handleDeleteComment}
+              currentUserName={userName}
             />
 
             {/* Collaborator Live Cursors */}
@@ -2616,50 +2773,29 @@ export default function App() {
             <ToolButton
               active={effectiveTool === 'select'}
               onClick={() => selectTool('select')}
-              label="Mover / Seleccionar (V)"
+              label={t.toolSelect}
               icon={<MousePointer className="w-4 h-4" />}
               light={canvasTheme === 'light'}
             />
             <ToolButton
               active={effectiveTool === 'hand'}
               onClick={() => selectTool('hand')}
-              label="Mano / Mover canvas (H o Espacio)"
+              label={t.toolHand}
               icon={<Hand className="w-4 h-4" />}
               light={canvasTheme === 'light'}
             />
             <ToolButton
               active={effectiveTool === 'comment'}
               onClick={() => selectTool('comment')}
-              label="Comentar en web (C)"
+              label={t.toolComment}
               icon={<MessageSquare className="w-4 h-4" />}
               light={canvasTheme === 'light'}
-            />
-            <div className="w-px h-5 bg-white/10 mx-1" />
-            <ToolButton
-              active={canvasCommentsMode !== 'all'}
-              onClick={cycleCanvasCommentsMode}
-              label="Visibilidad de pines en canvas (Todos / Sin resueltos / Ocultos)"
-              light={canvasTheme === 'light'}
-              icon={
-                canvasCommentsMode === 'hidden' ? (
-                  <EyeOff className="w-4 h-4" />
-                ) : (
-                  <Eye className="w-4 h-4" />
-                )
-              }
-              text={
-                canvasCommentsMode === 'all'
-                  ? 'Pines: Todos'
-                  : canvasCommentsMode === 'open'
-                    ? 'Sin resueltos'
-                    : 'Pines ocultos'
-              }
             />
             <div className="w-px h-5 bg-white/10 mx-1" />
             <div className="flex items-center gap-0.5 text-xs">
               <button
                 type="button"
-                title="Alejar zoom"
+                title={t.zoomOut}
                 onClick={() => {
                   triggerSmoothCamera();
                   setZoom((z) => Math.max(0.15, z - 0.1));
@@ -2673,7 +2809,7 @@ export default function App() {
               </span>
               <button
                 type="button"
-                title="Acercar zoom"
+                title={t.zoomIn}
                 onClick={() => {
                   triggerSmoothCamera();
                   setZoom((z) => Math.min(2.5, z + 0.1));
@@ -2684,7 +2820,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                title="Ajustar todo en pantalla"
+                title={t.fitScreen}
                 onClick={() => {
                   triggerSmoothCamera();
                   fitToScreen();
@@ -2704,7 +2840,7 @@ export default function App() {
                   onClick={handleGroupSelectedFrames}
                   label="Agrupar páginas seleccionadas"
                   icon={<Layers className="w-4 h-4 text-blue-400" />}
-                  text={`Agrupar (${selectedFrameIds.length})`}
+                  text={`${t.groupSelected} (${selectedFrameIds.length})`}
                 />
               </>
             )}
@@ -2776,15 +2912,18 @@ export default function App() {
           )}
         </div>
 
-        {/* Right Sidebar: Comments */}
+        {/* Right Floating Sidebar: Comments (matching Image 2) */}
         {rightSidebarOpen && (
           <CommentSidebar
             comments={project?.comments || []}
             frames={project?.frames || []}
             activeCommentId={activeCommentId}
+            selectedFrameId={selectedFrameId}
             currentUserName={userName}
-            canvasCommentsMode={canvasCommentsMode}
-            onCycleCanvasCommentsMode={cycleCanvasCommentsMode}
+            showResolved={showResolvedComments}
+            onToggleShowResolved={() => setShowResolvedComments((v) => !v)}
+            onShare={handleCopyShareLink}
+            copiedShare={copiedLink}
             onSelectComment={focusComment}
             onFocusFrame={(fid) => {
               const target = project?.frames.find((f) => f.id === fid);
@@ -2960,7 +3099,7 @@ export default function App() {
               }}
               className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/35 text-emerald-200 hover:text-white text-[11px] font-semibold cursor-pointer transition-colors shrink-0"
             >
-              <span>Ir al proyecto</span>
+              <span>{t.goToProject}</span>
               <ArrowRight className="w-3 h-3" />
             </button>
           )}
