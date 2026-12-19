@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ExternalLink,
+  ImagePlus,
   Maximize2,
   Minimize2,
   Monitor,
@@ -45,6 +47,10 @@ interface WebFrameCardProps {
   zoom: number;
   isSelected: boolean;
   isMultiSelected?: boolean;
+  isInGroup?: boolean;
+  isParentGroupSelected?: boolean;
+  isPreSelected?: boolean;
+  isDropTarget?: boolean;
   activeCommentId: string | null;
   mentionSuggestions?: string[];
   draftPin: { frameId: string; x: number; y: number; width?: number; height?: number } | null;
@@ -65,6 +71,7 @@ interface WebFrameCardProps {
   ) => void;
   onZoomAtPoint?: (clientX: number, clientY: number, deltaY: number) => void;
   onUpdateFrame: (frame: WebFrame) => void;
+  onFrameDragMove?: (frame: WebFrame | null) => void;
   onFrameDragEnd?: (frame: WebFrame, origPos: { x: number; y: number }) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
@@ -98,6 +105,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   zoom,
   isSelected,
   isMultiSelected,
+  isInGroup = false,
+  isParentGroupSelected = false,
+  isPreSelected = false,
+  isDropTarget = false,
   activeCommentId,
   mentionSuggestions = [],
   draftPin,
@@ -108,6 +119,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onContextMenuFrame,
   onZoomAtPoint,
   onUpdateFrame,
+  onFrameDragMove,
   onFrameDragEnd,
   onDuplicateFrame,
   onDeleteFrame,
@@ -138,11 +150,29 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [showSizeMenu, setShowSizeMenu] = useState(false);
   const [showMobileSizeMenu, setShowMobileSizeMenu] = useState(false);
   const [exportingPng, setExportingPng] = useState<'main' | 'mobile' | null>(null);
+  const [embedBlocked, setEmbedBlocked] = useState(false);
+  const screenshotInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleScreenshotUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onUpdateFrame({ ...frame, screenshotUrl: reader.result });
+        setEmbedBlocked(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState<'main' | 'mobile' | null>(null);
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
+  const iframeInteractive = isSelected && !isDraggingFrame && tool !== 'hand' && (!isInGroup || isParentGroupSelected);
+  const allowIndividualHover = !isInGroup || isParentGroupSelected;
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [iframeNavCount, setIframeNavCount] = useState(0);
@@ -341,7 +371,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       const doc = iframe.contentDocument;
       if (!win || !doc) return;
 
-      win.addEventListener('pointerdown', () => {
+      win.addEventListener('pointerdown', (ev: PointerEvent) => {
+        // Ignore right-click and middle-click so multi-selection stays intact for context menus
+        if (ev.button !== 0) return;
+        if (ev.shiftKey) {
+          onSelectFrame(frame.id, true);
+          return;
+        }
         onSelectFrame(frame.id);
       });
 
@@ -420,10 +456,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             scrollX: Math.round(root?.scrollLeft ?? win.scrollX ?? 0),
             scrollY: Math.round(root?.scrollTop ?? win.scrollY ?? 0),
           };
-        }
-        if (ev.shiftKey) {
-          onSelectFrame(frame.id, true);
-          return;
         }
         onContextMenuFrame({ clientX: absX, clientY: absY }, frame.id, localPos);
       });
@@ -684,12 +716,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           y: latestY,
         });
       }
+      onFrameDragMove?.({ ...frame, x: latestX, y: latestY });
     };
 
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       setIsDraggingFrame(false);
+      onFrameDragMove?.(null);
       if (!didMove && selectOnlyOnClick && !isMultiSelected) {
         onSelectFrame(frame.id);
         return;
@@ -732,7 +766,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   const handleOverlayClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    onSelectFrame(frame.id);
+    if (e.shiftKey) {
+      onSelectFrame(frame.id, true);
+    } else {
+      onSelectFrame(frame.id);
+    }
     if (tool !== 'comment') {
       onSelectComment(null);
     }
@@ -1046,10 +1084,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (e.shiftKey) {
-          onSelectFrame(frame.id, true);
-          return;
-        }
         onContextMenuFrame(e, frame.id);
       }}
     >
@@ -1059,10 +1093,16 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         </div>
       )}
       <div
-        className={`relative rounded-2xl transition-[width,height] duration-300 ease-out ${
-          frame.hasMobile
-            ? `bg-[#18181b] shadow-2xl ${isSelected ? 'ring-2 ring-blue-500' : 'ring-1 ring-white/15'}`
-            : `overflow-visible shadow-2xl ${isSelected ? 'ring-2 ring-blue-500' : 'ring-1 ring-white/15'}`
+        className={`relative rounded-2xl transition-[width,height,box-shadow] duration-150 ${
+          frame.hasMobile ? 'bg-[#18181b] shadow-2xl' : 'overflow-visible shadow-2xl'
+        } ${
+          isPreSelected || isDropTarget
+            ? 'ring-2 ring-blue-400 shadow-[0_0_0_4px_rgba(96,165,250,0.28)]'
+            : isSelected
+              ? 'ring-2 ring-blue-500'
+              : allowIndividualHover
+                ? 'ring-1 ring-white/15 hover:ring-2 hover:ring-blue-400/70'
+                : 'ring-1 ring-white/15'
         }`}
         style={{
           width: totalWidth,
@@ -1305,6 +1345,23 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
             <button
               type="button"
+              title="Si la web bloquea la vista previa, mostrar estado vacío / subir captura"
+              onClick={() => setEmbedBlocked((v) => !v)}
+              className={`wc-btn-icon ${embedBlocked || frame.screenshotUrl ? 'text-amber-300 bg-amber-500/15' : ''}`}
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+            </button>
+
+            <input
+              ref={screenshotInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleScreenshotUpload}
+              className="hidden"
+            />
+
+            <button
+              type="button"
               title="Eliminar frame"
               onClick={() => onDeleteFrame(frame.id)}
               className="p-1.5 rounded-md hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
@@ -1495,21 +1552,63 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             }`}
             style={{ width: frame.width, height: frame.height }}
           >
-            <iframe
-              ref={mainIframeRef}
-              key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
-              src={iframeSrc}
-              title={frame.title}
-              onLoad={() => handleIframeLoad(mainIframeRef.current)}
-              style={{ pointerEvents: isDraggingFrame || tool === 'hand' ? 'none' : 'auto' }}
-              className="w-full h-full border-0 bg-[#18181b]"
-              sandbox={
-                frame.useProxy
-                  ? 'allow-scripts allow-same-origin allow-forms allow-popups'
-                  : undefined
-              }
-            />
-            {(tool === 'comment' || !isSelected) && tool !== 'hand' && (
+            {frame.screenshotUrl ? (
+              <img
+                src={frame.screenshotUrl}
+                alt={frame.title}
+                className="w-full h-full object-cover object-top select-none"
+                draggable={false}
+              />
+            ) : embedBlocked ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#18181b]">
+                <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
+                  <ImagePlus className="w-6 h-6 text-zinc-400" />
+                </div>
+                <div className="space-y-1 max-w-xs">
+                  <p className="text-sm font-semibold text-white">
+                    Esta web no permite vista previa en canvas
+                  </p>
+                  <p className="text-xs text-zinc-400">
+                    Por políticas de seguridad del sitio (X-Frame-Options), no puede incrustarse directamente.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => screenshotInputRef.current?.click()}
+                    className="wc-btn-primary"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>Subir captura</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.open(frame.url, '_blank', 'noopener,noreferrer')}
+                    className="wc-btn-secondary"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Abrir web</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <iframe
+                ref={mainIframeRef}
+                key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
+                src={iframeSrc}
+                title={frame.title}
+                onLoad={() => handleIframeLoad(mainIframeRef.current)}
+                onError={() => setEmbedBlocked(true)}
+                style={{ pointerEvents: iframeInteractive ? 'auto' : 'none' }}
+                className="w-full h-full border-0 bg-[#18181b]"
+                sandbox={
+                  frame.useProxy
+                    ? 'allow-scripts allow-same-origin allow-forms allow-popups'
+                    : undefined
+                }
+              />
+            )}
+            {(tool === 'comment' || !iframeInteractive) && tool !== 'hand' && !embedBlocked && (
               <div
                 onClick={handleOverlayClick}
                 onPointerDown={handleCommentPointerDown}
@@ -1537,7 +1636,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 src={mobileIframeSrc}
                 title={`${frame.title} (Mobile)`}
                 onLoad={() => handleIframeLoad(mobileIframeRef.current, false)}
-                style={{ pointerEvents: isDraggingFrame || tool === 'hand' ? 'none' : 'auto' }}
+                style={{ pointerEvents: iframeInteractive ? 'auto' : 'none' }}
                 className="w-full h-full border-0 bg-[#18181b]"
                 sandbox={
                   frame.useProxy
@@ -1545,7 +1644,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     : undefined
                 }
               />
-              {(tool === 'comment' || !isSelected) && tool !== 'hand' && (
+              {(tool === 'comment' || !iframeInteractive) && tool !== 'hand' && (
                 <div
                   onClick={handleOverlayClick}
                   onPointerDown={handleCommentPointerDown}

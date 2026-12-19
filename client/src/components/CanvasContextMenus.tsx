@@ -71,6 +71,11 @@ export const CanvasContextMenus: React.FC<CanvasContextMenusProps> = ({
       {contextMenu && contextMenuFrame && (
         <PageContextMenu
           frame={contextMenuFrame}
+          selectedCount={
+            selectedFrameIds.length > 1 && selectedFrameIds.includes(contextMenuFrame.id)
+              ? selectedFrameIds.length
+              : 1
+          }
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={onClosePageMenu}

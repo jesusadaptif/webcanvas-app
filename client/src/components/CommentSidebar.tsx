@@ -12,6 +12,7 @@ import {
   EyeOff,
   MessageSquare,
   PanelRightClose,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -61,6 +62,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   const [tagFilters, setTagFilters] = useState<CommentTag[]>([]);
   const [selectedAuthors, setSelectedAuthors] = useState<string[]>([]);
   const [showAuthorsMenu, setShowAuthorsMenu] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [onlyMyMentions, setOnlyMyMentions] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
   const [collapsedFrames, setCollapsedFrames] = useState<Record<string, boolean>>({});
@@ -226,45 +228,65 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
         </div>
       </div>
 
-      {/* Filter tabs + Author filter */}
-      <div className="p-2.5 border-b border-white/10 bg-[#1e1e1e]/50 space-y-2">
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-black/30 border border-white/5">
+      {/* Status tabs + single collapsible Filter trigger */}
+      <div className="p-2 border-b border-white/10 bg-[#1e1e1e]/50 space-y-2">
+        <div className="flex items-center gap-1.5">
+          <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-black/30 border border-white/5 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => setFilter('open')}
+              className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
+                filter === 'open'
+                  ? 'bg-[#333] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Abiertos ({comments.filter((c) => !c.resolved).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('resolved')}
+              className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
+                filter === 'resolved'
+                  ? 'bg-[#333] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Hechos ({comments.filter((c) => c.resolved).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
+                filter === 'all'
+                  ? 'bg-[#333] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Todos ({comments.length})
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setFilter('open')}
-            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
-              filter === 'open'
-                ? 'bg-[#333] text-white shadow-sm'
-                : 'text-zinc-400 hover:text-zinc-200'
+            onClick={() => setShowFilters((v) => !v)}
+            title="Mostrar u ocultar filtros avanzados"
+            className={`relative flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer shrink-0 transition-colors ${
+              showFilters || tagFilters.length + selectedAuthors.length + (onlyMyMentions ? 1 : 0) > 0
+                ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                : 'bg-[#1e1e1e] border-white/10 text-zinc-400 hover:text-white'
             }`}
           >
-            Abiertos ({comments.filter((c) => !c.resolved).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilter('resolved')}
-            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
-              filter === 'resolved'
-                ? 'bg-[#333] text-white shadow-sm'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            Hechos ({comments.filter((c) => c.resolved).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilter('all')}
-            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate px-1 ${
-              filter === 'all'
-                ? 'bg-[#333] text-white shadow-sm'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            Todos ({comments.length})
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {tagFilters.length + selectedAuthors.length + (onlyMyMentions ? 1 : 0) > 0 && (
+              <span className="px-1 py-0.2 rounded-full bg-blue-500 text-white text-[9px] font-bold leading-tight">
+                {tagFilters.length + selectedAuthors.length + (onlyMyMentions ? 1 : 0)}
+              </span>
+            )}
           </button>
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        {showFilters && (
+        <div className="flex flex-col gap-1.5 pt-1 border-t border-white/5">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -393,6 +415,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             </button>
           )}
         </div>
+        )}
       </div>
 
       {/* Comments list grouped by page */}

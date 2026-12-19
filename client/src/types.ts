@@ -19,6 +19,7 @@ export interface WebFrame {
   prevHeight?: number;
   prevPreset?: ViewportPreset;
   prevMobileHeight?: number;
+  screenshotUrl?: string;
 }
 
 export interface CommentReply {
@@ -39,7 +40,7 @@ export const COMMENT_TAGS: Array<{
 }> = [
   {
     id: 'bug',
-    label: 'Bug',
+    label: 'Error',
     badgeClass: 'bg-red-500/20 text-red-300 border-red-500/40',
     activeClass: 'bg-red-500 text-white border-red-400',
   },
@@ -51,7 +52,7 @@ export const COMMENT_TAGS: Array<{
   },
   {
     id: 'copy',
-    label: 'Copy',
+    label: 'Texto',
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
     activeClass: 'bg-amber-500 text-black border-amber-400',
   },

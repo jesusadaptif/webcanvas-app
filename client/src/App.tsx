@@ -8,11 +8,14 @@ import {
   Globe,
   Hand,
   Layers,
+  Maximize2,
   MessageSquare,
   MousePointer,
   X,
   PanelLeftOpen,
   PanelRightOpen,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { AddFrameModal } from './components/AddFrameModal';
 import { CanvasCommentLayer } from './components/CanvasCommentLayer';
@@ -149,6 +152,11 @@ export default function App() {
   const [canvasCommentsMode, setCanvasCommentsMode] = useState<'all' | 'open' | 'hidden'>('all');
   const [spacePressed, setSpacePressed] = useState(false);
   const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [preSelectedFrameIds, setPreSelectedFrameIds] = useState<Set<string>>(() => new Set());
+  const [preSelectedGroupIds, setPreSelectedGroupIds] = useState<Set<string>>(() => new Set());
+  const [dropTargetFrameId, setDropTargetFrameId] = useState<string | null>(null);
+  const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
   const [groupContextMenu, setGroupContextMenu] = useState<{
     groupId: string;
     x: number;
@@ -665,6 +673,8 @@ export default function App() {
       if (e.key === 'Escape') {
         setDraftPin(null);
         setActiveCommentId(null);
+        setSelectedGroupId(null);
+        setSelectedFrameIds([]);
         setContextMenu(null);
         setGroupContextMenu(null);
         setShowQuickSearch(false);
@@ -821,6 +831,9 @@ export default function App() {
     setDraftPin(null);
     setContextMenu(null);
     setGroupContextMenu(null);
+    if (effectiveTool === 'select' && e.button === 0 && !e.shiftKey) {
+      setSelectedGroupId(null);
+    }
 
     if (effectiveTool === 'hand' || e.button === 1) {
       if (followingPeerId) setFollowingPeerId(null);
@@ -890,6 +903,38 @@ export default function App() {
       let latestBox = { x: startX, y: startY, width: 0, height: 0 };
       setSelectDragBox(latestBox);
 
+      const computeHits = (box: { x: number; y: number; width: number; height: number }) => {
+        const hitFrames = new Set<string>();
+        const hitGroups = new Set<string>();
+        if (!project || (box.width < 4 && box.height < 4)) {
+          return { hitFrames, hitGroups };
+        }
+        const bRight = box.x + box.width;
+        const bBottom = box.y + box.height;
+        for (const f of project.frames) {
+          const span = getFrameSpan(f);
+          const interW = Math.min(bRight, f.x + span.w) - Math.max(box.x, f.x);
+          const interH = Math.min(bBottom, f.y + span.h) - Math.max(box.y, f.y);
+          if (interW > 0 && interH > 0) {
+            hitFrames.add(f.id);
+          }
+        }
+        for (const g of project.groups || []) {
+          const members = project.frames.filter((f) => g.frameIds.includes(f.id));
+          if (members.length < 2) continue;
+          const gx1 = Math.min(...members.map((f) => f.x)) - 40;
+          const gy1 = Math.min(...members.map((f) => f.y)) - 78;
+          const gx2 = Math.max(...members.map((f) => f.x + getFrameSpan(f).w)) + 40;
+          const gy2 = Math.max(...members.map((f) => f.y + getFrameSpan(f).h)) + 40;
+          const interW = Math.min(bRight, gx2) - Math.max(box.x, gx1);
+          const interH = Math.min(bBottom, gy2) - Math.max(box.y, gy1);
+          if (interW > 0 && interH > 0) {
+            hitGroups.add(g.id);
+          }
+        }
+        return { hitFrames, hitGroups };
+      };
+
       const onMove = (ev: PointerEvent) => {
         const curX = Math.round((ev.clientX - rect.left - pan.x) / zoom);
         const curY = Math.round((ev.clientY - rect.top - pan.y) / zoom);
@@ -900,6 +945,9 @@ export default function App() {
           height: Math.abs(curY - startY),
         };
         setSelectDragBox(latestBox);
+        const { hitFrames, hitGroups } = computeHits(latestBox);
+        setPreSelectedFrameIds(hitFrames);
+        setPreSelectedGroupIds(hitGroups);
       };
 
       const cleanup = () => {
@@ -910,29 +958,20 @@ export default function App() {
           targetEl.releasePointerCapture(e.pointerId);
         }
         setSelectDragBox(null);
+        setPreSelectedFrameIds(new Set());
+        setPreSelectedGroupIds(new Set());
         if (latestBox.width >= 6 && latestBox.height >= 6 && project) {
-          const bRight = latestBox.x + latestBox.width;
-          const bBottom = latestBox.y + latestBox.height;
-          const hitIds = project.frames
-            .filter((f) => {
-              const spanW =
-                f.width + (f.hasMobile ? (f.mobileWidth || 390) + 12 : 0);
-              const spanH = Math.max(
-                f.height,
-                f.hasMobile ? f.mobileHeight || 844 : 0,
-              );
-              const interW =
-                Math.min(bRight, f.x + spanW) - Math.max(latestBox.x, f.x);
-              const interH =
-                Math.min(bBottom, f.y + spanH) - Math.max(latestBox.y, f.y);
-              return interW > 0 && interH > 0;
-            })
-            .map((f) => f.id);
+          const { hitFrames, hitGroups } = computeHits(latestBox);
+          const hitIds = Array.from(hitFrames);
           setSelectedFrameIds((prev) =>
             additive ? Array.from(new Set([...prev, ...hitIds])) : hitIds,
           );
+          if (hitGroups.size === 1 && hitFrames.size === 0) {
+            setSelectedGroupId(Array.from(hitGroups)[0]);
+          }
         } else if (!additive) {
           setSelectedFrameIds([]);
+          setSelectedGroupId(null);
         }
       };
 
@@ -1052,14 +1091,123 @@ export default function App() {
       48,
   }), []);
 
+  const handleFrameDragMove = useCallback((dragged: WebFrame | null) => {
+    const proj = projectRef.current;
+    if (!dragged || !proj) {
+      setDropTargetFrameId(null);
+      setDropTargetGroupId(null);
+      return;
+    }
+    const existingGroups = proj.groups || [];
+    const ownGroup = existingGroups.find((g) => g.frameIds.includes(dragged.id));
+    if (ownGroup) {
+      setDropTargetFrameId(null);
+      setDropTargetGroupId(ownGroup.id);
+      return;
+    }
+    const dSpan = getFrameSpan(dragged);
+    const dLeft = dragged.x;
+    const dTop = dragged.y;
+    const dRight = dLeft + dSpan.w;
+    const dBottom = dTop + dSpan.h;
+    const target = proj.frames.find((other) => {
+      if (other.id === dragged.id) return false;
+      const oSpan = getFrameSpan(other);
+      const interW = Math.min(dRight, other.x + oSpan.w) - Math.max(dLeft, other.x);
+      const interH = Math.min(dBottom, other.y + oSpan.h) - Math.max(dTop, other.y);
+      return interW > 60 && interH > 60;
+    });
+    if (!target) {
+      setDropTargetFrameId(null);
+      setDropTargetGroupId(null);
+      return;
+    }
+    const targetGroup = existingGroups.find((g) => g.frameIds.includes(target.id));
+    if (targetGroup) {
+      setDropTargetGroupId(targetGroup.id);
+      setDropTargetFrameId(null);
+    } else {
+      setDropTargetFrameId(target.id);
+      setDropTargetGroupId(null);
+    }
+  }, [getFrameSpan]);
+
   const handleFrameDragEnd = useCallback((
     dragged: WebFrame,
     origPos: { x: number; y: number },
   ) => {
+    setDropTargetFrameId(null);
+    setDropTargetGroupId(null);
     const proj = projectRef.current;
     if (!proj) return;
     const existingGroups = proj.groups || [];
-    if (existingGroups.some((g) => g.frameIds.includes(dragged.id))) {
+    const ownGroup = existingGroups.find((g) => g.frameIds.includes(dragged.id));
+
+    if (ownGroup) {
+      const otherMembers = proj.frames.filter(
+        (f) => ownGroup.frameIds.includes(f.id) && f.id !== dragged.id,
+      );
+      if (otherMembers.length === 0) return;
+
+      const minX = Math.min(...otherMembers.map((f) => f.x)) - 40;
+      const minY = Math.min(...otherMembers.map((f) => f.y)) - 78;
+      const maxX = Math.max(...otherMembers.map((f) => f.x + getFrameSpan(f).w)) + 40;
+      const maxY = Math.max(...otherMembers.map((f) => f.y + getFrameSpan(f).h)) + 40;
+      const dSpan = getFrameSpan(dragged);
+      const centerX = dragged.x + dSpan.w / 2;
+      const centerY = dragged.y + dSpan.h / 2;
+      const isOutside =
+        centerX < minX || centerX > maxX || centerY < minY || centerY > maxY;
+
+      pushUndoSnapshot(proj);
+      if (isOutside) {
+        const remainingIds = ownGroup.frameIds.filter((id) => id !== dragged.id);
+        if (remainingIds.length <= 1) {
+          const nextGroups = existingGroups.filter((g) => g.id !== ownGroup.id);
+          setProject({ ...proj, groups: nextGroups });
+          persistAtomicOp(proj.id, { op: 'group:delete', groupId: ownGroup.id });
+          if (selectedGroupId === ownGroup.id) setSelectedGroupId(null);
+        } else {
+          const updatedGroup: WebFrameGroup = {
+            ...ownGroup,
+            frameIds: remainingIds,
+          };
+          const nextGroups = existingGroups.map((g) =>
+            g.id === updatedGroup.id ? updatedGroup : g,
+          );
+          setProject({ ...proj, groups: nextGroups });
+          persistAtomicOp(proj.id, { op: 'group:upsert', group: updatedGroup });
+        }
+        return;
+      }
+
+      // Dropped inside own group: reorder members horizontally without ungrouping
+      const allMembers = [...otherMembers, dragged].sort(
+        (a, b) => (a.x + getFrameSpan(a).w / 2) - (b.x + getFrameSpan(b).w / 2),
+      );
+      const anchorX = Math.min(...otherMembers.map((f) => f.x));
+      const anchorY = Math.min(...otherMembers.map((f) => f.y));
+      let cursorX = anchorX;
+      const movedMap = new Map<string, WebFrame>();
+      for (const m of allMembers) {
+        const moved = { ...m, x: Math.round(cursorX), y: Math.round(anchorY) };
+        movedMap.set(m.id, moved);
+        cursorX += getFrameSpan(m).w + 40;
+      }
+      const updatedGroup: WebFrameGroup = {
+        ...ownGroup,
+        frameIds: allMembers.map((m) => m.id),
+      };
+      const nextFrames = proj.frames.map((f) => movedMap.get(f.id) || f);
+      const nextGroups = existingGroups.map((g) =>
+        g.id === updatedGroup.id ? updatedGroup : g,
+      );
+      setProject({ ...proj, frames: nextFrames, groups: nextGroups });
+      for (const mf of movedMap.values()) {
+        sendWs({ type: 'frame:update', frame: mf });
+        persistAtomicOp(proj.id, { op: 'frame:update', frame: mf });
+      }
+      persistAtomicOp(proj.id, { op: 'group:upsert', group: updatedGroup });
       return;
     }
 
@@ -1267,7 +1415,9 @@ export default function App() {
   ) => {
     if (effectiveTool === 'hand' || e.button !== 0) return;
     e.stopPropagation();
-    setSelectedFrameIds(group.frameIds);
+    // Level 1 selection: highlight the group distinctly and unlock hover on inner pages
+    setSelectedGroupId(group.id);
+    setSelectedFrameIds([]);
     const startX = e.clientX;
     const startY = e.clientY;
     let prevDx = 0;
@@ -1558,6 +1708,9 @@ export default function App() {
   };
 
   const handleSelectFrame = useCallback((frameId: string, additive = false) => {
+    const proj = projectRef.current;
+    const parentGroup = proj?.groups?.find((g) => g.frameIds.includes(frameId));
+    setSelectedGroupId(parentGroup?.id || null);
     setSelectedFrameIds((prev) => {
       if (additive) {
         return prev.includes(frameId)
@@ -2224,6 +2377,9 @@ export default function App() {
                   key={group.id}
                   group={group}
                   members={members}
+                  isSelected={selectedGroupId === group.id}
+                  isPreSelected={preSelectedGroupIds.has(group.id)}
+                  isDropTarget={dropTargetGroupId === group.id}
                   openCommentsCount={openCount}
                   resolvedCommentsCount={resolvedCount}
                   getFrameSpan={getFrameSpan}
@@ -2240,7 +2396,11 @@ export default function App() {
               );
             })}
 
-            {project?.frames.map((frame) => (
+            {project?.frames.map((frame) => {
+              const parentGroup = (project.groups || []).find((g) =>
+                g.frameIds.includes(frame.id),
+              );
+              return (
               <WebFrameCard
                 key={frame.id}
                 frame={frame}
@@ -2249,6 +2409,10 @@ export default function App() {
                 zoom={zoom}
                 isSelected={selectedFrameIds.includes(frame.id)}
                 isMultiSelected={selectedFrameIds.length > 1 && selectedFrameIds.includes(frame.id)}
+                isInGroup={Boolean(parentGroup)}
+                isParentGroupSelected={Boolean(parentGroup && selectedGroupId === parentGroup.id)}
+                isPreSelected={preSelectedFrameIds.has(frame.id)}
+                isDropTarget={dropTargetFrameId === frame.id}
                 activeCommentId={activeCommentId}
                 mentionSuggestions={mentionSuggestions}
                 draftPin={draftPin}
@@ -2259,6 +2423,7 @@ export default function App() {
                 onContextMenuFrame={handleOpenContextMenu}
                 onZoomAtPoint={zoomAtPoint}
                 onUpdateFrame={handleUpdateFrame}
+                onFrameDragMove={handleFrameDragMove}
                 onFrameDragEnd={handleFrameDragEnd}
                 onDuplicateFrame={handleDuplicateFrame}
                 onDeleteFrame={handleDeleteFrame}
@@ -2275,7 +2440,8 @@ export default function App() {
                 onUndo={handleUndo}
                 onRedo={handleRedo}
               />
-            ))}
+              );
+            })}
 
             {/* Marquee Selection Box (Select tool) */}
             {selectDragBox && selectDragBox.width > 0 && selectDragBox.height > 0 && (
@@ -2479,7 +2645,7 @@ export default function App() {
                   <Eye className="w-4 h-4" />
                 )
               }
-                text={
+              text={
                 canvasCommentsMode === 'all'
                   ? 'Pines: Todos'
                   : canvasCommentsMode === 'open'
@@ -2487,7 +2653,48 @@ export default function App() {
                     : 'Pines ocultos'
               }
             />
-            {selectedFrameIds.length >= 2 && (
+            <div className="w-px h-5 bg-white/10 mx-1" />
+            <div className="flex items-center gap-0.5 text-xs">
+              <button
+                type="button"
+                title="Alejar zoom"
+                onClick={() => {
+                  triggerSmoothCamera();
+                  setZoom((z) => Math.max(0.15, z - 0.1));
+                }}
+                className="wc-btn-icon"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="w-11 text-center font-mono text-[11px]">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                title="Acercar zoom"
+                onClick={() => {
+                  triggerSmoothCamera();
+                  setZoom((z) => Math.min(2.5, z + 0.1));
+                }}
+                className="wc-btn-icon"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Ajustar todo en pantalla"
+                onClick={() => {
+                  triggerSmoothCamera();
+                  fitToScreen();
+                }}
+                className="wc-btn-icon"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {selectedFrameIds.filter(
+              (id) => !(project?.groups || []).some((g) => g.frameIds.includes(id)),
+            ).length >= 2 && (
               <>
                 <div className="w-px h-5 bg-white/10 mx-1" />
                 <ToolButton
@@ -2617,27 +2824,102 @@ export default function App() {
             setTool('comment');
           }
         }}
-        onReloadFrame={(fid) =>
-          setReloadTokens((prev) => ({
-            ...prev,
-            [fid]: (prev[fid] || 0) + 1,
-          }))
-        }
-        onUpdateFrame={handleUpdateFrame}
-        onDuplicateFrame={(f) =>
-          handleDuplicateFrame(
-            f,
-            f.preset === 'custom' ? 'desktop' : f.preset,
-          )
-        }
+        onReloadFrame={(fid) => {
+          const targets =
+            selectedFrameIds.length > 1 && selectedFrameIds.includes(fid)
+              ? selectedFrameIds
+              : [fid];
+          setReloadTokens((prev) => {
+            const next = { ...prev };
+            for (const id of targets) {
+              next[id] = (next[id] || 0) + 1;
+            }
+            return next;
+          });
+        }}
+        onUpdateFrame={(updated) => {
+          const targets =
+            selectedFrameIds.length > 1 && selectedFrameIds.includes(updated.id)
+              ? selectedFrameIds
+              : [updated.id];
+          if (targets.length === 1 || !project) {
+            handleUpdateFrame(updated);
+            return;
+          }
+          pushUndoSnapshot(project);
+          const nextHasMobile = updated.hasMobile;
+          const nextFrames = project.frames.map((f) =>
+            targets.includes(f.id)
+              ? {
+                  ...f,
+                  hasMobile: nextHasMobile,
+                  mobileWidth: f.mobileWidth || updated.mobileWidth || 390,
+                  mobileHeight: f.mobileHeight || updated.mobileHeight || 844,
+                }
+              : f,
+          );
+          setProject({ ...project, frames: nextFrames });
+          for (const f of nextFrames) {
+            if (targets.includes(f.id)) {
+              sendWs({ type: 'frame:update', frame: f });
+              persistAtomicOp(project.id, { op: 'frame:update', frame: f });
+            }
+          }
+        }}
+        onDuplicateFrame={(f) => {
+          const targets =
+            selectedFrameIds.length > 1 && selectedFrameIds.includes(f.id) && project
+              ? project.frames.filter((item) => selectedFrameIds.includes(item.id))
+              : [f];
+          for (const item of targets) {
+            handleDuplicateFrame(
+              item,
+              item.preset === 'custom' ? 'desktop' : item.preset,
+            );
+          }
+        }}
         onDeleteFrame={(fid) => {
-          handleDeleteFrame(fid);
-          setSelectedFrameId(null);
+          const targets =
+            selectedFrameIds.length > 1 && selectedFrameIds.includes(fid)
+              ? selectedFrameIds
+              : [fid];
+          if (targets.length === 1 || !project) {
+            handleDeleteFrame(fid);
+            setSelectedFrameId(null);
+            return;
+          }
+          pushUndoSnapshot(project);
+          const toDelete = new Set(targets);
+          setProject((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  frames: prev.frames.filter((f) => !toDelete.has(f.id)),
+                  comments: prev.comments.filter((c) => !toDelete.has(c.frameId)),
+                  groups: (prev.groups || [])
+                    .map((g) => ({ ...g, frameIds: g.frameIds.filter((id) => !toDelete.has(id)) }))
+                    .filter((g) => g.frameIds.length >= 2),
+                }
+              : prev,
+          );
+          for (const id of targets) {
+            sendWs({ type: 'frame:delete', frameId: id });
+            persistAtomicOp(project.id, { op: 'frame:delete', frameId: id });
+          }
+          setSelectedFrameIds([]);
         }}
         onGroupSelected={handleGroupSelectedFrames}
         onUngroup={handleUngroup}
         otherProjects={projectsList.filter((p) => p.id !== projectId)}
-        onCopyFrameToProject={handleCopyFrameToProject}
+        onCopyFrameToProject={async (f, targetId) => {
+          const targets =
+            selectedFrameIds.length > 1 && selectedFrameIds.includes(f.id) && project
+              ? project.frames.filter((item) => selectedFrameIds.includes(item.id))
+              : [f];
+          for (const item of targets) {
+            await handleCopyFrameToProject(item, targetId);
+          }
+        }}
         onCopyGroupToProject={handleCopyGroupToProject}
       />
 

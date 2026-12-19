@@ -81,6 +81,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'pages' | 'projects'>('pages');
   const [projectSearch, setProjectSearch] = useState('');
+  const [joinIdInput, setJoinIdInput] = useState('');
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -115,7 +116,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
     <aside className="w-60 bg-[#252525] border-r border-white/10 flex flex-col h-full shrink-0 z-20 hidden lg:flex">
       {/* Panel header title + collapse */}
       <div className="px-3 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
-        <h2 className="wc-panel-title truncate">Pages & Projects</h2>
+        <h2 className="wc-panel-title truncate">Páginas y Proyectos</h2>
         <button
           type="button"
           onClick={onCollapse}
@@ -126,7 +127,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
         </button>
       </div>
 
-      {/* Tabs: Pages | Projects */}
+      {/* Tabs: Páginas | Proyectos */}
       <div className="p-2 border-b border-white/10 bg-[#1e1e1e]/50">
         <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-black/30 border border-white/5">
           <button
@@ -139,7 +140,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-            <span>Pages ({frames.length})</span>
+            <span>Páginas ({frames.length})</span>
           </button>
           <button
             type="button"
@@ -154,7 +155,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
             }`}
           >
             <FolderKanban className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>Projects</span>
+            <span>Proyectos</span>
           </button>
         </div>
       </div>
@@ -236,10 +237,6 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                       onContextMenu={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        if (e.shiftKey) {
-                          onSelectFrame(frame.id, true);
-                          return;
-                        }
                         onContextMenuFrame(e, frame.id);
                       }}
                       className={`group flex items-center justify-between gap-2 ${
@@ -406,12 +403,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
         </>
       ) : (
         <>
-          <div className="px-3.5 py-2 border-b border-white/5 flex items-center justify-between">
-            <span className="wc-section-title">
-              Projects ({projectsList.length})
-            </span>
-          </div>
-          <div className="p-2 border-b border-white/5 space-y-2">
+          <div className="p-2.5 border-b border-white/5 space-y-2">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2" />
               <input
@@ -422,11 +414,35 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                 className="w-full bg-black/35 border border-white/10 rounded-md pl-7 pr-2 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
               />
             </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (joinIdInput.trim()) {
+                  onSwitchProject(joinIdInput.trim());
+                  setJoinIdInput('');
+                }
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="text"
+                value={joinIdInput}
+                onChange={(e) => setJoinIdInput(e.target.value)}
+                placeholder="Ir a ID de proyecto..."
+                className="flex-1 min-w-0 bg-black/35 border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="submit"
+                className="px-2 py-1 rounded-md border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] text-zinc-200 cursor-pointer shrink-0"
+              >
+                Ir
+              </button>
+            </form>
             <button
               type="button"
               onClick={onCreateNewProject}
               title="Crear nuevo proyecto"
-              className="wc-btn-primary w-full"
+              className="wc-btn-secondary w-full"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span>Agregar Proyecto</span>
@@ -455,7 +471,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                     onClick={() => {
                       if (!isEditing) onSwitchProject(proj.id);
                     }}
-                    className={`group w-full text-left px-2.5 py-2 rounded-lg transition-colors border cursor-pointer ${
+                    className={`group w-full text-left px-3 py-2.5 rounded-lg transition-colors border cursor-pointer ${
                       isCurrent
                         ? 'bg-blue-500/15 border-blue-500/50 text-white'
                         : 'border-transparent hover:bg-white/5 text-zinc-300'
@@ -518,8 +534,8 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                         </button>
                       </div>
                     </div>
-                    <div className="text-[10px] text-zinc-500 mt-0.5">
-                      {proj.framesCount} {proj.framesCount === 1 ? 'page' : 'pages'} ·{' '}
+                    <div className="text-[10px] text-zinc-500 mt-1">
+                      {proj.framesCount} {proj.framesCount === 1 ? 'página' : 'páginas'} ·{' '}
                       {proj.openCommentsCount} abiertos
                     </div>
                   </div>

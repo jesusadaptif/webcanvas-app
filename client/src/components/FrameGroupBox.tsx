@@ -5,6 +5,9 @@ import { GROUP_COLORS, type WebFrame, type WebFrameGroup } from '../types';
 interface FrameGroupBoxProps {
   group: WebFrameGroup;
   members: WebFrame[];
+  isSelected?: boolean;
+  isPreSelected?: boolean;
+  isDropTarget?: boolean;
   openCommentsCount?: number;
   resolvedCommentsCount?: number;
   getFrameSpan: (f: WebFrame) => { w: number; h: number };
@@ -19,6 +22,9 @@ interface FrameGroupBoxProps {
 export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   group,
   members,
+  isSelected = false,
+  isPreSelected = false,
+  isDropTarget = false,
   openCommentsCount = 0,
   resolvedCommentsCount = 0,
   getFrameSpan,
@@ -59,10 +65,27 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
         top: minY - padTop,
         width: maxX - minX + padX * 2,
         height: maxY - minY + padTop + padBottom,
-        borderColor: `${groupHex}88`,
-        backgroundColor: `${groupHex}0a`,
+        borderColor: isPreSelected || isDropTarget
+          ? '#60a5fa'
+          : isSelected
+            ? groupHex
+            : `${groupHex}66`,
+        backgroundColor: isPreSelected || isDropTarget
+          ? 'rgba(96, 165, 250, 0.08)'
+          : isSelected
+            ? `${groupHex}12`
+            : `${groupHex}08`,
+        boxShadow: isPreSelected || isDropTarget
+          ? '0 0 0 3px rgba(96, 165, 250, 0.35)'
+          : isSelected
+            ? `0 0 0 2px ${groupHex}55, 0 18px 40px -12px rgba(0,0,0,0.45)`
+            : undefined,
       }}
-      className="absolute z-0 rounded-2xl border-2 border-dashed cursor-move transition-all duration-150"
+      className={`absolute z-0 rounded-2xl border-2 cursor-move transition-[border-color,background-color,box-shadow] duration-150 ${
+        isSelected || isPreSelected || isDropTarget
+          ? 'border-solid'
+          : 'border-dashed hover:border-blue-400/80'
+      }`}
     >
       <div
         style={{ borderBottomColor: `${groupHex}44` }}

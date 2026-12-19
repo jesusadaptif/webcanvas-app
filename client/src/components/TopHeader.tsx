@@ -150,7 +150,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
           <div className="h-4 w-px bg-white/10 shrink-0 hidden sm:block" />
 
-          {/* Project Name & ID */}
+          {/* Project Name */}
           <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
             <input
               type="text"
@@ -160,41 +160,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 const trimmed = e.target.value.trim();
                 if (trimmed) onCommitProjectName(trimmed);
               }}
-              className="w-28 sm:w-36 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-medium text-white focus:outline-none shrink-0"
+              title={`ID del proyecto: ${projectId}`}
+              className="w-32 sm:w-44 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-semibold text-white focus:outline-none shrink-0"
             />
-            <span className="px-2 py-0.5 rounded bg-white/10 text-[11px] font-mono text-zinc-300 shrink-0 whitespace-nowrap">
-              ID: {projectId}
-            </span>
           </div>
-
-          {/* Join / New Project */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (joinIdInput.trim()) {
-                onSubmitJoinId(joinIdInput);
-              }
-            }}
-            className="flex items-center gap-1 shrink-0"
-          >
-            <input
-              type="text"
-              value={joinIdInput}
-              onChange={(e) => onChangeJoinId(e.target.value)}
-              placeholder="Ir a ID..."
-              className="w-24 bg-black/30 border border-white/10 rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500 shrink-0"
-            />
-          </form>
-
-          <button
-            type="button"
-            onClick={onCreateNewProject}
-            title="Crear nuevo proyecto con ID único"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 shrink-0 whitespace-nowrap cursor-pointer"
-          >
-            <FolderPlus className="w-3.5 h-3.5 shrink-0" />
-            <span>Nuevo</span>
-          </button>
 
           <button
             type="button"
@@ -430,34 +399,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             )}
           </button>
 
-          {/* Zoom controls */}
-          <div className="flex items-center gap-1 bg-black/30 border border-white/10 rounded-lg px-1.5 py-0.5 text-xs shrink-0 whitespace-nowrap">
-            <button
-              type="button"
-              onClick={onZoomOut}
-              className="wc-btn-icon"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-11 text-center font-mono text-[11px]">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={onZoomIn}
-              className="wc-btn-icon"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onFitToScreen}
-              title="Ajustar todo en pantalla (Fit to Screen)"
-              className="wc-btn-icon"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-            <div className="w-px h-3.5 bg-white/10 mx-0.5" />
+          {/* Utility controls (Zoom moved to bottom floating toolbar) */}
+          <div className="flex items-center gap-0.5 bg-black/30 border border-white/10 rounded-lg px-1 py-0.5 text-xs shrink-0 whitespace-nowrap">
             <button
               type="button"
               onClick={onToggleCanvasTheme}
