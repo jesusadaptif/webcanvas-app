@@ -30,6 +30,7 @@ interface FrameSidebarProps {
   onContextMenuFrame: (e: React.MouseEvent, frameId: string) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
   onDeleteFrame: (frameId: string) => void;
+  onReorderFrames?: (fromIndex: number, toIndex: number) => void;
   onRenameGroup?: (groupId: string, name: string) => void;
   onCommitRenameGroup?: (groupId: string) => void;
   onUngroup?: (groupId: string) => void;
@@ -58,6 +59,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   onZoomToFrame,
   onContextMenuFrame,
   onDeleteFrame,
+  onReorderFrames,
   onOpenAddModal,
   isGridArranged,
   onAutoArrangeGrid,
@@ -71,6 +73,8 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
   const [tab, setTab] = useState<'pages' | 'projects'>('pages');
   const [projectSearch, setProjectSearch] = useState('');
   const [joinIdInput, setJoinIdInput] = useState('');
+  const [draggedFrameId, setDraggedFrameId] = useState<string | null>(null);
+  const [dragOverFrameId, setDragOverFrameId] = useState<string | null>(null);
 
   const currentProject = projectsList.find((p) => p.id === currentProjectId);
   const activeTitle =
@@ -148,14 +152,49 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                   {t.noPages}
                 </p>
               ) : (
-                frames.map((frame) => {
+                frames.map((frame, index) => {
                   const isSelected = selectedFrameIds.includes(frame.id);
+                  const isDragging = draggedFrameId === frame.id;
+                  const isDragOver = dragOverFrameId === frame.id && draggedFrameId !== frame.id;
                   const openCommentsCount = comments.filter(
                     (c) => c.frameId === frame.id && !c.resolved,
                   ).length;
                   return (
                     <div
                       key={frame.id}
+                      draggable={Boolean(onReorderFrames)}
+                      onDragStart={(e) => {
+                        setDraggedFrameId(frame.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(index));
+                      }}
+                      onDragOver={(e) => {
+                        if (!draggedFrameId || draggedFrameId === frame.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        setDragOverFrameId(frame.id);
+                      }}
+                      onDragLeave={() => {
+                        setDragOverFrameId((cur) => (cur === frame.id ? null : cur));
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromIndex = Number(e.dataTransfer.getData('text/plain'));
+                        if (
+                          onReorderFrames &&
+                          Number.isInteger(fromIndex) &&
+                          fromIndex >= 0 &&
+                          fromIndex !== index
+                        ) {
+                          onReorderFrames(fromIndex, index);
+                        }
+                        setDraggedFrameId(null);
+                        setDragOverFrameId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedFrameId(null);
+                        setDragOverFrameId(null);
+                      }}
                       onClick={(e) => {
                         if (e.shiftKey) {
                           onSelectFrame(frame.id, true);
@@ -169,14 +208,18 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                         e.stopPropagation();
                         onContextMenuFrame(e, frame.id);
                       }}
-                      className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl cursor-pointer transition-colors ${
+                      className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl cursor-pointer transition-all border-t-2 ${
+                        isDragOver ? 'border-t-blue-400' : 'border-t-transparent'
+                      } ${
+                        isDragging ? 'opacity-40' : ''
+                      } ${
                         isSelected
                           ? 'bg-white/10 text-white font-semibold'
                           : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <GripVertical className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <GripVertical className="w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-300 cursor-grab active:cursor-grabbing shrink-0" />
                         <span className="text-xs truncate">{frame.title}</span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -187,7 +230,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                         )}
                         <button
                           type="button"
-                          title="Eliminar página"
+                          title={t.deletePage}
                           onClick={(e) => {
                             e.stopPropagation();
                             onDeleteFrame(frame.id);

@@ -36,6 +36,18 @@ interface UseProjectSyncOptions {
   onResetSelection: () => void;
 }
 
+function dedupePeers<T extends { clientId: string }>(peers: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const p of peers) {
+    if (!seen.has(p.clientId)) {
+      seen.add(p.clientId);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
 export function useProjectSync({
   projectId,
   clientId,
@@ -73,7 +85,8 @@ export function useProjectSync({
     const isWsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN);
     const delay = isWsOpen ? 16 : 90;
     const timer = window.setTimeout(() => {
-      if (isWsOpen) {
+      const liveWs = wsRef.current;
+      if (liveWs && liveWs.readyState === WebSocket.OPEN) {
         sendWs({
           type: 'viewport:sync',
           name: userNameRef.current,
@@ -226,16 +239,17 @@ export function useProjectSync({
         .then((sync) => {
           if (cancelled || !sync) return;
           if (Array.isArray(sync.peers)) {
-            setPresenceCount(sync.peers.length || 1);
+            const uniquePeers = dedupePeers(sync.peers);
+            setPresenceCount(uniquePeers.length || 1);
             setActivePeers(
-              sync.peers.map((p) => ({
+              uniquePeers.map((p) => ({
                 clientId: p.clientId,
                 name: p.name,
                 color: p.color,
               })),
             );
             const nextCursors: Record<string, CursorPresence> = {};
-            for (const p of sync.peers) {
+            for (const p of uniquePeers) {
               if (p.clientId !== clientId) {
                 if (typeof p.x === 'number' && typeof p.y === 'number') {
                   nextCursors[p.clientId] = {
@@ -291,9 +305,14 @@ export function useProjectSync({
             setProject(msg.project);
             break;
           case 'presence:count':
-            setPresenceCount(msg.count);
             if (Array.isArray(msg.peers)) {
-              setActivePeers(msg.peers);
+              const uniquePeers = dedupePeers<{ clientId: string; name: string; color: string }>(
+                msg.peers,
+              );
+              setActivePeers(uniquePeers);
+              setPresenceCount(uniquePeers.length || msg.count || 1);
+            } else {
+              setPresenceCount(msg.count);
             }
             break;
           case 'project:rename':
@@ -301,7 +320,9 @@ export function useProjectSync({
             break;
           case 'frame:add':
             setProject((prev) =>
-              prev ? { ...prev, frames: [...prev.frames, msg.frame] } : prev,
+              prev && !prev.frames.some((f) => f.id === msg.frame.id)
+                ? { ...prev, frames: [...prev.frames, msg.frame] }
+                : prev,
             );
             break;
           case 'frame:update':
@@ -321,13 +342,21 @@ export function useProjectSync({
                     ...prev,
                     frames: prev.frames.filter((f) => f.id !== msg.frameId),
                     comments: prev.comments.filter((c) => c.frameId !== msg.frameId),
+                    groups: (prev.groups || [])
+                      .map((g) => ({
+                        ...g,
+                        frameIds: g.frameIds.filter((id) => id !== msg.frameId),
+                      }))
+                      .filter((g) => g.frameIds.length >= 2),
                   }
                 : prev,
             );
             break;
           case 'comment:add':
             setProject((prev) =>
-              prev ? { ...prev, comments: [...prev.comments, msg.comment] } : prev,
+              prev && !prev.comments.some((c) => c.id === msg.comment.id)
+                ? { ...prev, comments: [...prev.comments, msg.comment] }
+                : prev,
             );
             break;
           case 'comment:update':

@@ -52,6 +52,7 @@ interface WebFrameCardProps {
   isParentGroupSelected?: boolean;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
+  isDraggingGroup?: boolean;
   isDetaching?: boolean;
   activeCommentId: string | null;
   mentionSuggestions?: string[];
@@ -113,6 +114,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   isParentGroupSelected = false,
   isPreSelected = false,
   isDropTarget = false,
+  isDraggingGroup = false,
   isDetaching = false,
   activeCommentId,
   mentionSuggestions = [],
@@ -160,6 +162,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [exportingPng, setExportingPng] = useState<'main' | 'mobile' | null>(null);
   const [embedBlocked, setEmbedBlocked] = useState(false);
   const screenshotInputRef = React.useRef<HTMLInputElement>(null);
+  const suppressNextClickRef = React.useRef(false);
 
   const handleScreenshotUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -732,6 +735,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       window.removeEventListener('pointerup', onUp);
       setIsDraggingFrame(false);
       onFrameDragMove?.(null);
+      if (didMove) {
+        // Prevent the browser's synthetic click after drag from selecting the page
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
+      }
       if (!didMove && selectOnlyOnClick && !isMultiSelected) {
         onSelectFrame(frame.id);
         return;
@@ -774,6 +784,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   const handleOverlayClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     if (e.shiftKey) {
       onSelectFrame(frame.id, true);
     } else {
@@ -1083,7 +1097,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   return (
     <div
-      className="absolute group"
+      className={`absolute group transition-opacity duration-150 ${
+        isDraggingFrame || isDraggingGroup ? 'opacity-70 z-30' : ''
+      }`}
       style={{
         left: frame.x,
         top: frame.y,
@@ -1101,7 +1117,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         </div>
       )}
       <div
-        className={`relative rounded-2xl transition-[width,height,box-shadow,transform] duration-150 ${
+        className={`relative rounded-2xl transition-[box-shadow,border-color] duration-150 ${
           frame.hasMobile
             ? `border-2 ${
                 isSelected ? 'border-solid border-blue-400' : 'border-dashed border-blue-400/50 hover:border-blue-400/80'
@@ -1109,7 +1125,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             : 'overflow-visible shadow-2xl'
         } ${
           isDetaching
-            ? 'ring-2 ring-amber-400 shadow-[0_24px_60px_rgba(0,0,0,0.65)] scale-[1.01]'
+            ? 'ring-2 ring-amber-400 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
             : isPreSelected || isDropTarget
               ? 'ring-2 ring-blue-400 shadow-[0_0_0_4px_rgba(96,165,250,0.28)]'
               : isSelected && !frame.hasMobile

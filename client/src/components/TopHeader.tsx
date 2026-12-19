@@ -100,6 +100,33 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const [headerScale, setHeaderScale] = useState(1);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showPeersDropdown, setShowPeersDropdown] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const peersRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showNotifications && !showPeersDropdown) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (showNotifications && notificationsRef.current && !notificationsRef.current.contains(target)) {
+        setShowNotifications(false);
+      }
+      if (showPeersDropdown && peersRef.current && !peersRef.current.contains(target)) {
+        setShowPeersDropdown(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowNotifications(false);
+        setShowPeersDropdown(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showNotifications, showPeersDropdown]);
 
   useEffect(() => {
     const updateHeaderScale = () => {
@@ -162,7 +189,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 const trimmed = e.target.value.trim();
                 if (trimmed) onCommitProjectName(trimmed);
               }}
-              title={`ID del proyecto: ${projectId}`}
+              title={`${lang === 'en' ? 'Project ID' : 'ID del proyecto'}: ${projectId}`}
               className="w-32 sm:w-44 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-semibold text-white focus:outline-none shrink-0"
             />
           </div>
@@ -193,7 +220,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           </button>
 
           {/* Notifications Bell */}
-          <div className="relative shrink-0">
+          <div ref={notificationsRef} className="relative shrink-0">
             <button
               type="button"
               onClick={() => setShowNotifications((v) => !v)}
@@ -212,7 +239,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               <div className="absolute right-0 top-9 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
                 <div className="flex items-center justify-between px-2 py-1.5 border-b border-white/10 mb-1 gap-2">
                   <span className="text-xs font-semibold text-white">
-                    Menciones ({mentionNotifications.length})
+                    {lang === 'en' ? 'Mentions' : 'Menciones'} ({mentionNotifications.length})
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -220,8 +247,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                       onClick={onToggleSound}
                       title={
                         soundEnabled
-                          ? 'Desactivar sonido de notificaciones'
-                          : 'Activar sonido de notificaciones'
+                          ? lang === 'en'
+                            ? 'Mute notification sound'
+                            : 'Desactivar sonido de notificaciones'
+                          : lang === 'en'
+                            ? 'Enable notification sound'
+                            : 'Activar sonido de notificaciones'
                       }
                       className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
                         soundEnabled ? 'text-blue-400' : 'text-zinc-500'
@@ -241,14 +272,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                         }
                         className="text-[10px] text-blue-400 hover:underline cursor-pointer"
                       >
-                        Marcar leídas
+                        {lang === 'en' ? 'Mark read' : 'Marcar leídas'}
                       </button>
                     )}
                   </div>
                 </div>
                 {mentionNotifications.length === 0 ? (
                   <p className="text-xs text-zinc-500 text-center py-4 px-2">
-                    No tienes menciones pendientes con @{userName}.
+                    {lang === 'en'
+                      ? `No pending mentions for @${userName}.`
+                      : `No tienes menciones pendientes con @${userName}.`}
                   </p>
                 ) : (
                   <div className="max-h-60 overflow-y-auto space-y-1">
@@ -288,7 +321,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           </div>
 
           {/* Collaborator Avatars + Follow Mode Dropdown */}
-          <div className="relative shrink-0 flex items-center gap-1">
+          <div ref={peersRef} className="relative shrink-0 flex items-center gap-1">
             {activePeers.length > 0 && (
               <div className="flex items-center -space-x-1.5 mr-0.5">
                 {activePeers.slice(0, 4).map((peer) => {
@@ -309,10 +342,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                       }`}
                       title={
                         isSelf
-                          ? `${peer.name} (tú)`
+                          ? `${peer.name} (${lang === 'en' ? 'you' : 'tú'})`
                           : isFollowing
-                            ? `Dejar de seguir a ${peer.name}`
-                            : `Seguir a ${peer.name} en tiempo real`
+                            ? lang === 'en'
+                              ? `Stop following ${peer.name}`
+                              : `Dejar de seguir a ${peer.name}`
+                            : lang === 'en'
+                              ? `Follow ${peer.name} live`
+                              : `Seguir a ${peer.name} en tiempo real`
                       }
                     >
                       {getAuthorInitials(peer.name)}
@@ -325,7 +362,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               type="button"
               onClick={() => setShowPeersDropdown((v) => !v)}
               className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-xs text-zinc-300 shrink-0 whitespace-nowrap cursor-pointer"
-              title="Personas conectadas en este proyecto"
+              title={lang === 'en' ? 'Online collaborators' : 'Personas conectadas en este proyecto'}
             >
               <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>{presenceCount}</span>
@@ -334,7 +371,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             {showPeersDropdown && (
               <div className="absolute right-0 top-9 w-60 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
                 <div className="px-2 py-1 text-[11px] font-semibold text-zinc-400 border-b border-white/10 mb-1">
-                  Conectados ahora ({presenceCount})
+                  {lang === 'en' ? 'Online now' : 'Conectados ahora'} ({presenceCount})
                 </div>
                 <div className="space-y-1 max-h-48 overflow-y-auto">
                   {(activePeers.length > 0
@@ -366,13 +403,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                         />
                         <span className="truncate flex-1">{peer.name}</span>
                         {isSelf ? (
-                          <span className="text-[10px] text-zinc-500">(tú)</span>
+                          <span className="text-[10px] text-zinc-500">({lang === 'en' ? 'you' : 'tú'})</span>
                         ) : isFollowing ? (
                           <span className="text-[10px] text-blue-300 font-semibold">
-                            Siguiendo
+                            {lang === 'en' ? 'Following' : 'Siguiendo'}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-zinc-500">Seguir</span>
+                          <span className="text-[10px] text-zinc-500">{lang === 'en' ? 'Follow' : 'Seguir'}</span>
                         )}
                       </button>
                     );

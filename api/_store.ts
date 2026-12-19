@@ -313,6 +313,14 @@ export async function applyAtomicProjectOp(
       if (payload.frameId) {
         current.frames = current.frames.filter((f) => f.id !== payload.frameId);
         current.comments = current.comments.filter((c) => c.frameId !== payload.frameId);
+        if (current.groups) {
+          current.groups = current.groups
+            .map((g) => ({
+              ...g,
+              frameIds: g.frameIds.filter((id) => id !== payload.frameId),
+            }))
+            .filter((g) => g.frameIds.length >= 2);
+        }
       }
       break;
     }

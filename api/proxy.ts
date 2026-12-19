@@ -1,5 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export default async function handler(
   req: IncomingMessage & { query?: Record<string, string | string[]> },
   res: ServerResponse,
@@ -95,7 +104,7 @@ export default async function handler(
         <body style="font-family: system-ui, sans-serif; background:#18181b; color:#e4e4e7; display:flex; align-items:center; justify-content:center; height:100vh; margin:0; padding:24px; text-align:center;">
           <div style="max-width:420px;">
             <h2 style="margin:0 0 8px; font-size:18px; color:#f4f4f5;">No se pudo cargar la página vía Proxy</h2>
-            <p style="margin:0 0 12px; font-size:13px; color:#a1a1aa;">${message}</p>
+            <p style="margin:0 0 12px; font-size:13px; color:#a1a1aa;">${escapeHtml(message)}</p>
             <p style="margin:0; font-size:12px; color:#71717a;">Prueba cambiar el toggle <strong>Proxy / Directo</strong> en la barra del frame.</p>
           </div>
         </body>

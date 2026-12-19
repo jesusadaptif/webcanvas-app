@@ -81,6 +81,25 @@ function getOrCreateProject(id: string): ProjectData {
 }
 
 const app = express();
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function pruneGroupsForDeletedFrame(project: ProjectData, frameId: string): void {
+  if (!project.groups) return;
+  project.groups = project.groups
+    .map((g) => ({
+      ...g,
+      frameIds: g.frameIds.filter((id) => id !== frameId),
+    }))
+    .filter((g) => g.frameIds.length >= 2);
+}
+
 app.use(cors());
 app.use(express.json());
 
@@ -155,6 +174,7 @@ app.post('/api/projects/:id', (req, res) => {
       if (body.frameId) {
         project.frames = project.frames.filter((f) => f.id !== body.frameId);
         project.comments = project.comments.filter((c) => c.frameId !== body.frameId);
+        pruneGroupsForDeletedFrame(project, body.frameId);
       }
       break;
     case 'comment:add':
@@ -381,7 +401,7 @@ app.get('/api/proxy', async (req, res) => {
         <body style="font-family: system-ui, sans-serif; background:#18181b; color:#e4e4e7; display:flex; align-items:center; justify-content:center; height:100vh; margin:0; padding:24px; text-align:center;">
           <div style="max-width:420px;">
             <h2 style="margin:0 0 8px; font-size:18px; color:#f4f4f5;">No se pudo cargar la página vía Proxy</h2>
-            <p style="margin:0 0 12px; font-size:13px; color:#a1a1aa;">${message}</p>
+            <p style="margin:0 0 12px; font-size:13px; color:#a1a1aa;">${escapeHtml(message)}</p>
             <p style="margin:0; font-size:12px; color:#71717a;">Prueba cambiar el toggle <strong>Proxy / Directo</strong> en la barra del frame.</p>
           </div>
         </body>
@@ -416,15 +436,17 @@ function broadcastToRoom(projectId: string, payload: unknown, exceptWs?: WebSock
 
 function broadcastPresence(projectId: string): void {
   const room = rooms.get(projectId);
-  const count = room ? room.size : 0;
-  const peers = room
-    ? Array.from(room).map((c) => ({
-        clientId: c.clientId,
-        name: c.name,
-        color: c.color,
-      }))
-    : [];
-  broadcastToRoom(projectId, { type: 'presence:count', count, peers });
+  const seen = new Set<string>();
+  const peers: Array<{ clientId: string; name: string; color: string }> = [];
+  if (room) {
+    for (const c of room) {
+      if (!seen.has(c.clientId)) {
+        seen.add(c.clientId);
+        peers.push({ clientId: c.clientId, name: c.name, color: c.color });
+      }
+    }
+  }
+  broadcastToRoom(projectId, { type: 'presence:count', count: peers.length, peers });
 }
 
 wss.on('connection', (ws, req) => {
@@ -497,7 +519,7 @@ wss.on('connection', (ws, req) => {
         }
         case 'frame:add': {
           const frame = msg.frame as WebFrame | undefined;
-          if (frame) {
+          if (frame && !current.frames.some((f) => f.id === frame.id)) {
             current.frames.push(frame);
             current.updatedAt = new Date().toISOString();
             saveProjects(projects);
@@ -520,6 +542,7 @@ wss.on('connection', (ws, req) => {
           if (frameId) {
             current.frames = current.frames.filter((f) => f.id !== frameId);
             current.comments = current.comments.filter((c) => c.frameId !== frameId);
+            pruneGroupsForDeletedFrame(current, frameId);
             current.updatedAt = new Date().toISOString();
             saveProjects(projects);
             broadcastToRoom(projectId, { type: 'frame:delete', frameId }, ws);
@@ -528,7 +551,7 @@ wss.on('connection', (ws, req) => {
         }
         case 'comment:add': {
           const comment = msg.comment as CommentThread | undefined;
-          if (comment) {
+          if (comment && !current.comments.some((c) => c.id === comment.id)) {
             current.comments.push(comment);
             current.updatedAt = new Date().toISOString();
             saveProjects(projects);

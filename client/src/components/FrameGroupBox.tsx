@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Layers } from 'lucide-react';
 import { GROUP_COLORS, type WebFrame, type WebFrameGroup } from '../types';
 import { useI18n } from '../i18n';
@@ -9,6 +9,7 @@ interface FrameGroupBoxProps {
   isSelected?: boolean;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
+  isDraggingGroup?: boolean;
   isDetaching?: boolean;
   detachingFrameId?: string | null;
   elasticBox?: { left: number; top: number; width: number; height: number } | null;
@@ -32,6 +33,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   isSelected = false,
   isPreSelected = false,
   isDropTarget = false,
+  isDraggingGroup = false,
   isDetaching = false,
   detachingFrameId = null,
   elasticBox = null,
@@ -47,6 +49,26 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
 }) => {
   const { t } = useI18n();
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const colorPickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showColorPicker) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (colorPickerRef.current && !colorPickerRef.current.contains(e.target as Node)) {
+        setShowColorPicker(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowColorPicker(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showColorPicker]);
   if (members.length < 2) return null;
 
   const groupHex = group.color || GROUP_COLORS[0].hex;
@@ -78,6 +100,8 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   return (
     <div
       onPointerDown={(e) => onPointerDownHeader(group, e)}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -92,19 +116,29 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
           ? '#60a5fa'
           : isSelected
             ? groupHex
-            : `${groupHex}66`,
+            : isHovered
+              ? groupHex
+              : `${groupHex}66`,
         backgroundColor: isPreSelected || isDropTarget
           ? 'rgba(96, 165, 250, 0.08)'
           : isSelected
-            ? `${groupHex}12`
-            : `${groupHex}08`,
+            ? `${groupHex}14`
+            : isHovered
+              ? `${groupHex}10`
+              : `${groupHex}08`,
         boxShadow: isPreSelected || isDropTarget
           ? '0 0 0 3px rgba(96, 165, 250, 0.35)'
           : isSelected
             ? `0 0 0 2px ${groupHex}55, 0 18px 40px -12px rgba(0,0,0,0.45)`
-            : undefined,
+            : isHovered
+              ? `0 0 0 2px ${groupHex}33`
+              : undefined,
       }}
-      className={`absolute z-0 rounded-2xl border-2 cursor-move transition-[left,top,width,height,border-color,background-color,box-shadow,opacity] duration-150 ${
+      className={`absolute z-0 rounded-2xl border-2 cursor-move ${
+        isDraggingGroup
+          ? 'opacity-70 transition-[border-color,background-color,box-shadow,opacity] duration-150'
+          : 'transition-[left,top,width,height,border-color,background-color,box-shadow,opacity] duration-200 ease-out'
+      } ${
         isDetaching
           ? 'opacity-45 border-dashed'
           : isSelected || isPreSelected || isDropTarget
@@ -121,7 +155,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
           onPointerDown={(e) => e.stopPropagation()}
         >
           {onSetGroupColor ? (
-            <div className="relative flex items-center">
+            <div ref={colorPickerRef} className="relative flex items-center">
               <button
                 type="button"
                 onClick={() => setShowColorPicker((v) => !v)}
