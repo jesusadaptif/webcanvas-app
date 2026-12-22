@@ -339,6 +339,7 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
       'font-family': cs.fontFamily,
       'font-size': cs.fontSize,
       'font-weight': cs.fontWeight,
+      'font-style': cs.fontStyle,
       'line-height': cs.lineHeight,
       'letter-spacing': cs.letterSpacing,
       color: cs.color,
@@ -755,6 +756,89 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                     </div>
                   </div>
 
+                  {/* Typography (First in Element panel) */}
+                  <Section title={es ? 'Tipografía' : 'Typography'}>
+                    <div className="space-y-2">
+                      <div className="flex items-end gap-1.5">
+                        <label className="block flex-1 min-w-0">
+                          <span className="block text-[9px] text-zinc-500 mb-0.5">
+                            {es ? 'Fuente' : 'Font'}
+                          </span>
+                          <select
+                            value={getOverrideOrComputed('font-family')}
+                            onChange={(e) => setOverrideProp('font-family', e.target.value)}
+                            className="w-full bg-black/40 border border-white/10 rounded px-1.5 py-1 text-[10px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                          >
+                            <option value={getOverrideOrComputed('font-family')} className="bg-[#1b1b1f]">
+                              {es ? '(Actual)' : '(Current)'}
+                            </option>
+                            {allFontOptions.map((f) => (
+                              <option key={f.label} value={f.value} className="bg-[#1b1b1f]">
+                                {f.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => fontInputRef.current?.click()}
+                          title={es ? 'Subir fuente (.woff2, .woff, .ttf, .otf)' : 'Upload font (.woff2, .woff, .ttf, .otf)'}
+                          className="p-1.5 rounded bg-white/10 hover:bg-white/20 text-zinc-200 cursor-pointer shrink-0"
+                        >
+                          <Upload className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <RangeRow
+                          label={es ? 'Tamaño' : 'Font size'}
+                          value={parsePx(getOverrideOrComputed('font-size'), 12)}
+                          min={8}
+                          max={72}
+                          step={1}
+                          unit="px"
+                          onChange={(n) => setOverrideProp('font-size', `${n}px`)}
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <TextField
+                            label={es ? 'Tamaño exacto' : 'Exact size'}
+                            value={getOverrideOrComputed('font-size')}
+                            onChange={(v) => setOverrideProp('font-size', v)}
+                          />
+                          <label className="block">
+                            <span className="block text-[9px] text-zinc-500 mb-0.5">
+                              {es ? 'Peso' : 'Weight'}
+                            </span>
+                            <select
+                              value={getOverrideOrComputed('font-weight') || '400'}
+                              onChange={(e) => setOverrideProp('font-weight', e.target.value)}
+                              className="w-full bg-black/40 border border-white/10 rounded px-1 py-1 text-[10px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                            >
+                              <option value="300" className="bg-[#1b1b1f]">Light (300)</option>
+                              <option value="400" className="bg-[#1b1b1f]">Normal (400)</option>
+                              <option value="500" className="bg-[#1b1b1f]">Medium (500)</option>
+                              <option value="600" className="bg-[#1b1b1f]">SemiBold (600)</option>
+                              <option value="700" className="bg-[#1b1b1f]">Bold (700)</option>
+                              <option value="800" className="bg-[#1b1b1f]">ExtraBold (800)</option>
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <SelectField
+                          label={es ? 'Estilo' : 'Style'}
+                          value={getOverrideOrComputed('font-style') || 'normal'}
+                          options={['normal', 'italic']}
+                          onChange={(v) => setOverrideProp('font-style', v)}
+                        />
+                        <TextField label="Line height" value={getOverrideOrComputed('line-height')} onChange={(v) => setOverrideProp('line-height', v)} />
+                        <TextField label="Letter sp." value={getOverrideOrComputed('letter-spacing')} onChange={(v) => setOverrideProp('letter-spacing', v)} />
+                      </div>
+                      <ColorRow label={es ? 'Color texto' : 'Text color'} value={getOverrideOrComputed('color')} onChange={(v) => setOverrideProp('color', v)} />
+                    </div>
+                  </Section>
+
                   {/* Layout & Position */}
                   <Section title={es ? 'Posición y layout' : 'Layout & Position'}>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -792,48 +876,6 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                       <TextField label="R" value={getOverrideOrComputed('margin-right')} onChange={(v) => setOverrideProp('margin-right', v)} />
                       <TextField label="B" value={getOverrideOrComputed('margin-bottom')} onChange={(v) => setOverrideProp('margin-bottom', v)} />
                       <TextField label="L" value={getOverrideOrComputed('margin-left')} onChange={(v) => setOverrideProp('margin-left', v)} />
-                    </div>
-                  </Section>
-
-                  {/* Typography */}
-                  <Section title={es ? 'Tipografía' : 'Typography'}>
-                    <div className="space-y-1.5">
-                      <div className="flex items-end gap-1.5">
-                        <label className="block flex-1 min-w-0">
-                          <span className="block text-[9px] text-zinc-500 mb-0.5">
-                            {es ? 'Fuente' : 'Font'}
-                          </span>
-                          <select
-                            value={getOverrideOrComputed('font-family')}
-                            onChange={(e) => setOverrideProp('font-family', e.target.value)}
-                            className="w-full bg-black/40 border border-white/10 rounded px-1.5 py-1 text-[10px] text-zinc-200 focus:outline-none focus:border-blue-500"
-                          >
-                            <option value={getOverrideOrComputed('font-family')} className="bg-[#1b1b1f]">
-                              {es ? '(Actual)' : '(Current)'}
-                            </option>
-                            {allFontOptions.map((f) => (
-                              <option key={f.label} value={f.value} className="bg-[#1b1b1f]">
-                                {f.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => fontInputRef.current?.click()}
-                          title={es ? 'Subir fuente (.woff2, .woff, .ttf, .otf)' : 'Upload font (.woff2, .woff, .ttf, .otf)'}
-                          className="p-1.5 rounded bg-white/10 hover:bg-white/20 text-zinc-200 cursor-pointer shrink-0"
-                        >
-                          <Upload className="w-3 h-3" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <TextField label="Font size" value={getOverrideOrComputed('font-size')} onChange={(v) => setOverrideProp('font-size', v)} />
-                        <SelectField label="Weight" value={getOverrideOrComputed('font-weight')} options={['300', '400', '500', '600', '700', '800']} onChange={(v) => setOverrideProp('font-weight', v)} />
-                        <TextField label="Line height" value={getOverrideOrComputed('line-height')} onChange={(v) => setOverrideProp('line-height', v)} />
-                        <TextField label="Letter sp." value={getOverrideOrComputed('letter-spacing')} onChange={(v) => setOverrideProp('letter-spacing', v)} />
-                      </div>
-                      <ColorRow label={es ? 'Color texto' : 'Text color'} value={getOverrideOrComputed('color')} onChange={(v) => setOverrideProp('color', v)} />
                     </div>
                   </Section>
 
