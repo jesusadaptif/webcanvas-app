@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Check,
+  Code2,
   Copy,
   FolderPlus,
   HelpCircle,
@@ -55,6 +56,8 @@ interface TopHeaderProps {
   onToggleCanvasTheme: () => void;
   onOpenShortcuts: () => void;
   onOpenQuickSearch: () => void;
+  devModeOpen?: boolean;
+  onToggleDevMode?: () => void;
 }
 
 export const TopHeader: React.FC<TopHeaderProps> = ({
@@ -92,6 +95,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onToggleCanvasTheme,
   onOpenShortcuts,
   onOpenQuickSearch,
+  devModeOpen = false,
+  onToggleDevMode,
 }) => {
   const { lang, toggleLang, t } = useI18n();
   const headerRef = useRef<HTMLElement>(null);
@@ -469,6 +474,21 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             >
               <Search className="w-3.5 h-3.5" />
             </button>
+            {onToggleDevMode && (
+              <>
+                <div className="w-px h-3.5 bg-white/10 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={onToggleDevMode}
+                  title={lang === 'en' ? 'Dev Mode (Ctrl+Shift+D)' : 'Dev Mode (Ctrl+Shift+D)'}
+                  className={`wc-btn-icon ${
+                    devModeOpen ? '!bg-blue-600 !text-white' : ''
+                  }`}
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

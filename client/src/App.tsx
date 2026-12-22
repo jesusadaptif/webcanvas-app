@@ -22,6 +22,7 @@ import { CanvasCommentLayer } from './components/CanvasCommentLayer';
 import { CanvasContextMenus } from './components/CanvasContextMenus';
 import { CanvasMinimap } from './components/CanvasMinimap';
 import { CommentSidebar, commentMentionsUser } from './components/CommentSidebar';
+import { DEV_PANEL_WIDTH, DEV_TOPBAR_HEIGHT, DevModePanel } from './components/DevModePanel';
 import { FrameGroupBox } from './components/FrameGroupBox';
 import { FrameSidebar } from './components/FrameSidebar';
 import { QuickSearchModal } from './components/QuickSearchModal';
@@ -148,6 +149,18 @@ export default function App() {
   const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [devModeOpen, setDevModeOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setDevModeOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const [project, setProject] = useState<ProjectData | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
@@ -2463,7 +2476,12 @@ export default function App() {
 
   return (
     <div
-      className={`flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden ${
+      style={
+        devModeOpen
+          ? { paddingTop: DEV_TOPBAR_HEIGHT, paddingRight: DEV_PANEL_WIDTH }
+          : undefined
+      }
+      className={`flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden transition-[padding] duration-200 ease-out ${
         canvasTheme === 'light' ? 'theme-light' : 'theme-dark'
       }`}
     >
@@ -2526,6 +2544,8 @@ export default function App() {
           fitToScreen();
         }}
         onOpenQuickSearch={() => setShowQuickSearch(true)}
+        devModeOpen={devModeOpen}
+        onToggleDevMode={() => setDevModeOpen((v) => !v)}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
         onToggleCanvasTheme={() => {
           setCanvasTheme((prev) => {
@@ -3254,6 +3274,8 @@ export default function App() {
           onClose={() => setShowIdentityModal(false)}
         />
       )}
+
+      <DevModePanel open={devModeOpen} onClose={() => setDevModeOpen(false)} />
     </div>
   );
 }
