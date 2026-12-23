@@ -203,7 +203,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                   comment.resolved
                     ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
                     : isActive
-                      ? 'opacity-100 cursor-grab active:cursor-grabbing'
+                      ? 'opacity-100 cursor-pointer active:cursor-grabbing'
                       : 'opacity-75 hover:opacity-100 cursor-pointer'
                 }`}
                 style={{

@@ -155,14 +155,14 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
         boxShadow: isPreSelected || isDropTarget
           ? '0 0 0 3px rgba(96, 165, 250, 0.35)'
           : isEntered
-            ? `0 0 0 3px ${groupHex}73, 0 0 28px 4px ${groupHex}59, inset 0 0 22px 0 ${groupHex}1f`
+            ? `0 0 0 3px ${groupHex}80, 0 0 30px 4px ${groupHex}59, inset 0 0 44px 8px ${groupHex}33, inset 0 0 14px 2px ${groupHex}44`
             : isSelected
               ? `0 0 0 2px ${groupHex}55, 0 18px 40px -12px rgba(0,0,0,0.45)`
               : isHovered
                 ? `0 0 0 2px ${groupHex}33`
                 : undefined,
       }}
-      className={`absolute z-0 rounded-2xl border-2 cursor-grab active:cursor-grabbing ${
+      className={`absolute z-0 rounded-2xl border-2 cursor-pointer active:cursor-grabbing ${
         isExiting ? 'wc-group-exit' : isReceiving ? 'wc-group-receive' : ''
       } ${
         isDraggingGroup
@@ -178,7 +178,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
     >
       <div
         style={{ borderBottomColor: `${groupHex}44` }}
-        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b bg-[#252525]/90 rounded-t-2xl cursor-grab active:cursor-grabbing"
+        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b bg-[#252525]/90 rounded-t-2xl cursor-pointer active:cursor-grabbing"
       >
         <div
           className="flex items-center gap-2 min-w-0"

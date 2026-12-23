@@ -1196,7 +1196,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         return (
           <div
             onPointerDown={handleHeaderPointerDown}
-            className="flex items-center justify-between gap-2 px-3 py-1.5 mb-[40px] border-b border-blue-400/30 bg-[#252525]/90 rounded-t-2xl cursor-grab active:cursor-grabbing"
+            className="flex items-center justify-between gap-2 px-3 py-1.5 mb-[40px] border-b border-blue-400/30 bg-[#252525]/90 rounded-t-2xl cursor-pointer active:cursor-grabbing"
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-400 border border-white/30 shrink-0" />
@@ -1252,7 +1252,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               ? 'rounded-t-xl rounded-b-none border-x border-t border-white/10'
               : 'rounded-t-2xl rounded-b-none border-white/10'
           } ${
-            tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : 'cursor-grab active:cursor-grabbing'
+            tool === 'hand' ? 'cursor-pointer active:cursor-grabbing' : 'cursor-pointer active:cursor-grabbing'
           } ${
             isSelected
               ? 'bg-[#2c2c2c] text-white'
@@ -1473,7 +1473,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             onPointerDown={handleHeaderPointerDown}
             style={{ width: mobileW }}
             className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-t-xl rounded-b-none border-x border-t border-b border-white/10 text-xs transition-[width,background-color,border-color] duration-300 ease-out shrink-0 ${
-              tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : 'cursor-grab active:cursor-grabbing'
+              tool === 'hand' ? 'cursor-pointer active:cursor-grabbing' : 'cursor-pointer active:cursor-grabbing'
             } ${
               isSelected
                 ? 'bg-[#2c2c2c] text-white'
@@ -1626,6 +1626,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           if (wheelPassThrough) setWheelPassThrough(false);
         }}
         className={`relative overflow-visible transition-[width,height] duration-300 ease-out ${
+          tool === 'select' && !iframeInteractive
+            ? 'cursor-pointer active:cursor-grabbing'
+            : ''
+        } ${
           frame.hasMobile
             ? 'bg-transparent px-[40px] pb-[40px] pt-0'
             : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
@@ -1713,7 +1717,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 className={`absolute inset-0 ${
                   tool === 'comment'
                     ? 'cursor-crosshair bg-blue-500/[0.03]'
-                    : 'cursor-grab active:cursor-grabbing'
+                    : 'cursor-pointer active:cursor-grabbing'
                 }`}
               />
             )}
@@ -1749,7 +1753,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   className={`absolute inset-0 ${
                     tool === 'comment'
                       ? 'cursor-crosshair bg-blue-500/[0.03]'
-                      : 'cursor-grab active:cursor-grabbing'
+                      : 'cursor-pointer active:cursor-grabbing'
                   }`}
                 />
               )}
@@ -1819,7 +1823,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     comment.resolved
                       ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
                       : isActive
-                        ? 'opacity-100 cursor-grab active:cursor-grabbing'
+                        ? 'opacity-100 cursor-pointer active:cursor-grabbing'
                         : 'opacity-75 hover:opacity-100 cursor-pointer'
                   }`}
                   style={{

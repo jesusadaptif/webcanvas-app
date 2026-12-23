@@ -1793,13 +1793,18 @@ export default function App() {
       setEnteredGroupId(null);
       setSelectedFrameIds([]);
     }
-    setDraggingGroupId(group.id);
     const startX = e.clientX;
     const startY = e.clientY;
     let prevDx = 0;
     let prevDy = 0;
+    let didDrag = false;
 
     const onMove = (ev: PointerEvent) => {
+      if (!didDrag && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
+      if (!didDrag) {
+        didDrag = true;
+        setDraggingGroupId(group.id);
+      }
       const dx = (ev.clientX - startX) / zoom;
       const dy = (ev.clientY - startY) / zoom;
       const stepDx = Math.round(dx - prevDx);
