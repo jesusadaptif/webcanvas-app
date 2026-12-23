@@ -686,6 +686,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     if (tool === 'hand') return;
     e.stopPropagation();
     if (e.button !== 0) return;
+    // Inside a closed group (before double-click): cannot select or pull out individual pages.
+    if (isInGroup && !isParentGroupSelected) {
+      onSelectFrame(frame.id);
+      return;
+    }
     if (e.shiftKey) {
       onSelectFrame(frame.id, true);
       return;
