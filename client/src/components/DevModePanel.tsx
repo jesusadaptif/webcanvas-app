@@ -2,15 +2,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
   Crosshair,
   Download,
   MousePointer2,
   Palette,
+  Redo2,
   RotateCcw,
   Trash2,
   Type,
+  Undo2,
   Upload,
   X,
 } from 'lucide-react';
@@ -217,6 +221,24 @@ function readPersisted<T>(key: string, fallback: T): T {
   }
 }
 
+function isTextElement(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  const textTags = new Set([
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'p', 'span', 'a', 'label', 'button',
+    'strong', 'em', 'small', 'code', 'pre',
+    'li', 'dt', 'dd', 'th', 'td',
+    'input', 'textarea', 'select', 'option',
+    'b', 'i', 'u', 's', 'mark', 'sub', 'sup',
+    'blockquote', 'figcaption', 'legend', 'text', 'tspan',
+  ]);
+  if (textTags.has(tag)) return true;
+  return Array.from(el.childNodes).some(
+    (n) => n.nodeType === Node.TEXT_NODE && (n.textContent || '').trim().length > 0,
+  );
+}
+
 export const DEV_PANEL_WIDTH = 336;
 export const DEV_TOPBAR_HEIGHT = 40;
 
@@ -235,6 +257,73 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
       return {};
     }
   });
+  const tokensRef = useRef(tokens);
+  tokensRef.current = tokens;
+  const overridesRef = useRef(overrides);
+  overridesRef.current = overrides;
+  const undoStackRef = useRef<Array<{ tokens: Record<string, string>; overrides: ElementOverrides }>>([]);
+  const redoStackRef = useRef<Array<{ tokens: Record<string, string>; overrides: ElementOverrides }>>([]);
+  const lastUndoPushRef = useRef(0);
+  const [historyTick, setHistoryTick] = useState(0);
+
+  const cloneSnapshot = () => ({
+    tokens: { ...tokensRef.current },
+    overrides: JSON.parse(JSON.stringify(overridesRef.current)) as ElementOverrides,
+  });
+
+  const recordHistory = useCallback((force = false) => {
+    const now = Date.now();
+    if (!force && now - lastUndoPushRef.current < 450) return;
+    lastUndoPushRef.current = now;
+    undoStackRef.current.push(cloneSnapshot());
+    if (undoStackRef.current.length > 50) undoStackRef.current.shift();
+    redoStackRef.current = [];
+    setHistoryTick((t) => t + 1);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const prev = undoStackRef.current.pop();
+    if (!prev) return;
+    redoStackRef.current.push(cloneSnapshot());
+    lastUndoPushRef.current = 0;
+    setTokens(prev.tokens);
+    setOverrides(prev.overrides);
+    setHistoryTick((t) => t + 1);
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) return;
+    undoStackRef.current.push(cloneSnapshot());
+    lastUndoPushRef.current = 0;
+    setTokens(next.tokens);
+    setOverrides(next.overrides);
+    setHistoryTick((t) => t + 1);
+  }, []);
+
+  // Intercept Ctrl+Z / Ctrl+Shift+Z (and Ctrl+Y) while Dev Mode is open
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (undoStackRef.current.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        handleUndo();
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        if (redoStackRef.current.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, handleUndo, handleRedo]);
   const [customFonts, setCustomFonts] = useState<CustomFontRecord[]>(() => {
     try {
       const raw = localStorage.getItem(CUSTOM_FONTS_STORAGE_KEY);
@@ -418,6 +507,7 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
   }, [open, inspectMode]);
 
   const setToken = (key: string, value: string) => {
+    recordHistory();
     setTokens((prev) => {
       const next = { ...prev, [key]: value };
       if (syncRadii && (key === '--wc-radius-outer' || key === '--wc-btn-pad-y')) {
@@ -432,6 +522,7 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
 
   const setOverrideProp = (prop: string, value: string) => {
     if (!selectedSelector) return;
+    recordHistory();
     setOverrides((prev) => {
       const current = { ...(prev[selectedSelector] || {}) };
       if (!value.trim()) {
@@ -452,7 +543,13 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
   const getOverrideOrComputed = (prop: string) =>
     (selectedSelector && overrides[selectedSelector]?.[prop]) || computed[prop] || '';
 
+  const hasOverride = (prop: string) =>
+    Boolean(selectedSelector && overrides[selectedSelector]?.[prop] !== undefined);
+
+  const isTokenModified = (key: string) => tokens[key] !== DEFAULT_TOKENS[key];
+
   const removeOverrideSelector = (selector: string) => {
+    recordHistory(true);
     setOverrides((prev) => {
       const next = { ...prev };
       delete next[selector];
@@ -554,6 +651,7 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
   };
 
   const handleResetAll = () => {
+    recordHistory(true);
     setTokens(DEFAULT_TOKENS);
     setOverrides({});
     const root = document.documentElement;
@@ -626,7 +724,26 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0" data-history={historyTick}>
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStackRef.current.length === 0}
+            title={es ? 'Deshacer cambio (Ctrl+Z)' : 'Undo change (Ctrl+Z)'}
+            className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStackRef.current.length === 0}
+            title={es ? 'Rehacer cambio (Ctrl+Shift+Z)' : 'Redo change (Ctrl+Shift+Z)'}
+            className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+          <div className="w-px h-4 bg-white/10 mx-0.5" />
           <button
             type="button"
             onClick={() => setInspectMode((v) => !v)}
@@ -756,14 +873,17 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                     </div>
                   </div>
 
-                  {/* Typography (First in Element panel) */}
-                  <Section title={es ? 'Tipografía' : 'Typography'}>
+                  {/* Typography (First in Element panel, shown only when a text element is selected) */}
+                  {isTextElement(selectedEl) && (
+                    <Section title={es ? 'Tipografía' : 'Typography'}>
                     <div className="space-y-2">
                       <div className="flex items-end gap-1.5">
                         <label className="block flex-1 min-w-0">
-                          <span className="block text-[9px] text-zinc-500 mb-0.5">
-                            {es ? 'Fuente' : 'Font'}
-                          </span>
+                          <FieldLabel
+                            label={es ? 'Fuente' : 'Font'}
+                            modified={hasOverride('font-family')}
+                            onReset={() => setOverrideProp('font-family', '')}
+                          />
                           <select
                             value={getOverrideOrComputed('font-family')}
                             onChange={(e) => setOverrideProp('font-family', e.target.value)}
@@ -789,40 +909,33 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                         </button>
                       </div>
 
-                      <div className="space-y-1">
-                        <RangeRow
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <UnitField
                           label={es ? 'Tamaño' : 'Font size'}
-                          value={parsePx(getOverrideOrComputed('font-size'), 12)}
-                          min={8}
-                          max={72}
-                          step={1}
-                          unit="px"
-                          onChange={(n) => setOverrideProp('font-size', `${n}px`)}
+                          value={getOverrideOrComputed('font-size')}
+                          modified={hasOverride('font-size')}
+                          onReset={() => setOverrideProp('font-size', '')}
+                          onChange={(v) => setOverrideProp('font-size', v)}
                         />
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <TextField
-                            label={es ? 'Tamaño exacto' : 'Exact size'}
-                            value={getOverrideOrComputed('font-size')}
-                            onChange={(v) => setOverrideProp('font-size', v)}
+                        <label className="block min-w-0">
+                          <FieldLabel
+                            label={es ? 'Peso' : 'Weight'}
+                            modified={hasOverride('font-weight')}
+                            onReset={() => setOverrideProp('font-weight', '')}
                           />
-                          <label className="block">
-                            <span className="block text-[9px] text-zinc-500 mb-0.5">
-                              {es ? 'Peso' : 'Weight'}
-                            </span>
-                            <select
-                              value={getOverrideOrComputed('font-weight') || '400'}
-                              onChange={(e) => setOverrideProp('font-weight', e.target.value)}
-                              className="w-full bg-black/40 border border-white/10 rounded px-1 py-1 text-[10px] text-zinc-200 focus:outline-none focus:border-blue-500"
-                            >
-                              <option value="300" className="bg-[#1b1b1f]">Light (300)</option>
-                              <option value="400" className="bg-[#1b1b1f]">Normal (400)</option>
-                              <option value="500" className="bg-[#1b1b1f]">Medium (500)</option>
-                              <option value="600" className="bg-[#1b1b1f]">SemiBold (600)</option>
-                              <option value="700" className="bg-[#1b1b1f]">Bold (700)</option>
-                              <option value="800" className="bg-[#1b1b1f]">ExtraBold (800)</option>
-                            </select>
-                          </label>
-                        </div>
+                          <select
+                            value={getOverrideOrComputed('font-weight') || '400'}
+                            onChange={(e) => setOverrideProp('font-weight', e.target.value)}
+                            className="w-full bg-black/40 border border-white/10 rounded px-1 py-1 text-[10px] text-zinc-200 focus:outline-none focus:border-blue-500"
+                          >
+                            <option value="300" className="bg-[#1b1b1f]">Light (300)</option>
+                            <option value="400" className="bg-[#1b1b1f]">Normal (400)</option>
+                            <option value="500" className="bg-[#1b1b1f]">Medium (500)</option>
+                            <option value="600" className="bg-[#1b1b1f]">SemiBold (600)</option>
+                            <option value="700" className="bg-[#1b1b1f]">Bold (700)</option>
+                            <option value="800" className="bg-[#1b1b1f]">ExtraBold (800)</option>
+                          </select>
+                        </label>
                       </div>
 
                       <div className="grid grid-cols-3 gap-1.5">
@@ -830,63 +943,85 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                           label={es ? 'Estilo' : 'Style'}
                           value={getOverrideOrComputed('font-style') || 'normal'}
                           options={['normal', 'italic']}
+                          modified={hasOverride('font-style')}
+                          onReset={() => setOverrideProp('font-style', '')}
                           onChange={(v) => setOverrideProp('font-style', v)}
                         />
-                        <TextField label="Line height" value={getOverrideOrComputed('line-height')} onChange={(v) => setOverrideProp('line-height', v)} />
-                        <TextField label="Letter sp." value={getOverrideOrComputed('letter-spacing')} onChange={(v) => setOverrideProp('letter-spacing', v)} />
+                        <UnitField
+                          label="Line height"
+                          value={getOverrideOrComputed('line-height')}
+                          allowUnitless
+                          modified={hasOverride('line-height')}
+                          onReset={() => setOverrideProp('line-height', '')}
+                          onChange={(v) => setOverrideProp('line-height', v)}
+                        />
+                        <UnitField
+                          label="Letter sp."
+                          value={getOverrideOrComputed('letter-spacing')}
+                          modified={hasOverride('letter-spacing')}
+                          onReset={() => setOverrideProp('letter-spacing', '')}
+                          onChange={(v) => setOverrideProp('letter-spacing', v)}
+                        />
                       </div>
-                      <ColorRow label={es ? 'Color texto' : 'Text color'} value={getOverrideOrComputed('color')} onChange={(v) => setOverrideProp('color', v)} />
+                      <ColorRow
+                        label={es ? 'Color texto' : 'Text color'}
+                        value={getOverrideOrComputed('color')}
+                        modified={hasOverride('color')}
+                        onReset={() => setOverrideProp('color', '')}
+                        onChange={(v) => setOverrideProp('color', v)}
+                      />
                     </div>
-                  </Section>
+                    </Section>
+                  )}
 
                   {/* Layout & Position */}
                   <Section title={es ? 'Posición y layout' : 'Layout & Position'}>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <SelectField label="Position" value={getOverrideOrComputed('position')} options={['static', 'relative', 'absolute', 'fixed', 'sticky']} onChange={(v) => setOverrideProp('position', v)} />
-                      <SelectField label="Display" value={getOverrideOrComputed('display')} options={['block', 'flex', 'inline-flex', 'grid', 'inline-block', 'none']} onChange={(v) => setOverrideProp('display', v)} />
-                      <TextField label="Top" value={getOverrideOrComputed('top')} onChange={(v) => setOverrideProp('top', v)} />
-                      <TextField label="Left" value={getOverrideOrComputed('left')} onChange={(v) => setOverrideProp('left', v)} />
-                      <TextField label="Right" value={getOverrideOrComputed('right')} onChange={(v) => setOverrideProp('right', v)} />
-                      <TextField label="Bottom" value={getOverrideOrComputed('bottom')} onChange={(v) => setOverrideProp('bottom', v)} />
-                      <TextField label="Gap" value={getOverrideOrComputed('gap')} onChange={(v) => setOverrideProp('gap', v)} />
-                      <SelectField label="Align" value={getOverrideOrComputed('align-items')} options={['normal', 'stretch', 'center', 'flex-start', 'flex-end']} onChange={(v) => setOverrideProp('align-items', v)} />
+                      <SelectField label="Position" value={getOverrideOrComputed('position')} options={['static', 'relative', 'absolute', 'fixed', 'sticky']} modified={hasOverride('position')} onReset={() => setOverrideProp('position', '')} onChange={(v) => setOverrideProp('position', v)} />
+                      <SelectField label="Display" value={getOverrideOrComputed('display')} options={['block', 'flex', 'inline-flex', 'grid', 'inline-block', 'none']} modified={hasOverride('display')} onReset={() => setOverrideProp('display', '')} onChange={(v) => setOverrideProp('display', v)} />
+                      <UnitField label="Top" value={getOverrideOrComputed('top')} allowAuto modified={hasOverride('top')} onReset={() => setOverrideProp('top', '')} onChange={(v) => setOverrideProp('top', v)} />
+                      <UnitField label="Left" value={getOverrideOrComputed('left')} allowAuto modified={hasOverride('left')} onReset={() => setOverrideProp('left', '')} onChange={(v) => setOverrideProp('left', v)} />
+                      <UnitField label="Right" value={getOverrideOrComputed('right')} allowAuto modified={hasOverride('right')} onReset={() => setOverrideProp('right', '')} onChange={(v) => setOverrideProp('right', v)} />
+                      <UnitField label="Bottom" value={getOverrideOrComputed('bottom')} allowAuto modified={hasOverride('bottom')} onReset={() => setOverrideProp('bottom', '')} onChange={(v) => setOverrideProp('bottom', v)} />
+                      <UnitField label="Gap" value={getOverrideOrComputed('gap')} modified={hasOverride('gap')} onReset={() => setOverrideProp('gap', '')} onChange={(v) => setOverrideProp('gap', v)} />
+                      <SelectField label="Align" value={getOverrideOrComputed('align-items')} options={['normal', 'stretch', 'center', 'flex-start', 'flex-end']} modified={hasOverride('align-items')} onReset={() => setOverrideProp('align-items', '')} onChange={(v) => setOverrideProp('align-items', v)} />
                     </div>
                   </Section>
 
                   {/* Size */}
                   <Section title={es ? 'Tamaño' : 'Size'}>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <TextField label="Width" value={getOverrideOrComputed('width')} onChange={(v) => setOverrideProp('width', v)} />
-                      <TextField label="Height" value={getOverrideOrComputed('height')} onChange={(v) => setOverrideProp('height', v)} />
+                      <UnitField label="Width" value={getOverrideOrComputed('width')} allowAuto modified={hasOverride('width')} onReset={() => setOverrideProp('width', '')} onChange={(v) => setOverrideProp('width', v)} />
+                      <UnitField label="Height" value={getOverrideOrComputed('height')} allowAuto modified={hasOverride('height')} onReset={() => setOverrideProp('height', '')} onChange={(v) => setOverrideProp('height', v)} />
                     </div>
                   </Section>
 
                   {/* Spacing */}
                   <Section title="Padding">
-                    <div className="grid grid-cols-4 gap-1">
-                      <TextField label="T" value={getOverrideOrComputed('padding-top')} onChange={(v) => setOverrideProp('padding-top', v)} />
-                      <TextField label="R" value={getOverrideOrComputed('padding-right')} onChange={(v) => setOverrideProp('padding-right', v)} />
-                      <TextField label="B" value={getOverrideOrComputed('padding-bottom')} onChange={(v) => setOverrideProp('padding-bottom', v)} />
-                      <TextField label="L" value={getOverrideOrComputed('padding-left')} onChange={(v) => setOverrideProp('padding-left', v)} />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <UnitField label="Top" value={getOverrideOrComputed('padding-top')} modified={hasOverride('padding-top')} onReset={() => setOverrideProp('padding-top', '')} onChange={(v) => setOverrideProp('padding-top', v)} />
+                      <UnitField label="Right" value={getOverrideOrComputed('padding-right')} modified={hasOverride('padding-right')} onReset={() => setOverrideProp('padding-right', '')} onChange={(v) => setOverrideProp('padding-right', v)} />
+                      <UnitField label="Bottom" value={getOverrideOrComputed('padding-bottom')} modified={hasOverride('padding-bottom')} onReset={() => setOverrideProp('padding-bottom', '')} onChange={(v) => setOverrideProp('padding-bottom', v)} />
+                      <UnitField label="Left" value={getOverrideOrComputed('padding-left')} modified={hasOverride('padding-left')} onReset={() => setOverrideProp('padding-left', '')} onChange={(v) => setOverrideProp('padding-left', v)} />
                     </div>
                   </Section>
                   <Section title="Margin">
-                    <div className="grid grid-cols-4 gap-1">
-                      <TextField label="T" value={getOverrideOrComputed('margin-top')} onChange={(v) => setOverrideProp('margin-top', v)} />
-                      <TextField label="R" value={getOverrideOrComputed('margin-right')} onChange={(v) => setOverrideProp('margin-right', v)} />
-                      <TextField label="B" value={getOverrideOrComputed('margin-bottom')} onChange={(v) => setOverrideProp('margin-bottom', v)} />
-                      <TextField label="L" value={getOverrideOrComputed('margin-left')} onChange={(v) => setOverrideProp('margin-left', v)} />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <UnitField label="Top" value={getOverrideOrComputed('margin-top')} allowAuto modified={hasOverride('margin-top')} onReset={() => setOverrideProp('margin-top', '')} onChange={(v) => setOverrideProp('margin-top', v)} />
+                      <UnitField label="Right" value={getOverrideOrComputed('margin-right')} allowAuto modified={hasOverride('margin-right')} onReset={() => setOverrideProp('margin-right', '')} onChange={(v) => setOverrideProp('margin-right', v)} />
+                      <UnitField label="Bottom" value={getOverrideOrComputed('margin-bottom')} allowAuto modified={hasOverride('margin-bottom')} onReset={() => setOverrideProp('margin-bottom', '')} onChange={(v) => setOverrideProp('margin-bottom', v)} />
+                      <UnitField label="Left" value={getOverrideOrComputed('margin-left')} allowAuto modified={hasOverride('margin-left')} onReset={() => setOverrideProp('margin-left', '')} onChange={(v) => setOverrideProp('margin-left', v)} />
                     </div>
                   </Section>
 
                   {/* Background & Borders */}
                   <Section title={es ? 'Fondo y bordes' : 'Background & Borders'}>
                     <div className="space-y-1.5">
-                      <ColorRow label={es ? 'Fondo' : 'Background'} value={getOverrideOrComputed('background-color')} onChange={(v) => setOverrideProp('background-color', v)} />
-                      <ColorRow label={es ? 'Borde' : 'Border color'} value={getOverrideOrComputed('border-color')} onChange={(v) => setOverrideProp('border-color', v)} />
+                      <ColorRow label={es ? 'Fondo' : 'Background'} value={getOverrideOrComputed('background-color')} modified={hasOverride('background-color')} onReset={() => setOverrideProp('background-color', '')} onChange={(v) => setOverrideProp('background-color', v)} />
+                      <ColorRow label={es ? 'Borde' : 'Border color'} value={getOverrideOrComputed('border-color')} modified={hasOverride('border-color')} onReset={() => setOverrideProp('border-color', '')} onChange={(v) => setOverrideProp('border-color', v)} />
                       <div className="grid grid-cols-2 gap-1.5">
-                        <TextField label="Radius" value={getOverrideOrComputed('border-radius')} onChange={(v) => setOverrideProp('border-radius', v)} />
-                        <TextField label="Border W" value={getOverrideOrComputed('border-width')} onChange={(v) => setOverrideProp('border-width', v)} />
+                        <UnitField label="Radius" value={getOverrideOrComputed('border-radius')} modified={hasOverride('border-radius')} onReset={() => setOverrideProp('border-radius', '')} onChange={(v) => setOverrideProp('border-radius', v)} />
+                        <UnitField label="Border W" value={getOverrideOrComputed('border-width')} modified={hasOverride('border-width')} onReset={() => setOverrideProp('border-width', '')} onChange={(v) => setOverrideProp('border-width', v)} />
                       </div>
                       <RangeRow
                         label={es ? 'Opacidad' : 'Opacity'}
@@ -895,6 +1030,8 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                         max={1}
                         step={0.05}
                         unit=""
+                        modified={hasOverride('opacity')}
+                        onReset={() => setOverrideProp('opacity', '')}
                         onChange={(n) => setOverrideProp('opacity', `${n}`)}
                       />
                     </div>
@@ -955,13 +1092,13 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
               {/* Colors */}
               <Section title={es ? 'Colores' : 'Colors'}>
                 <div className="grid grid-cols-1 gap-1.5">
-                  <ColorRow label={es ? 'Fondo canvas' : 'Canvas bg'} value={tokens['--wc-canvas-bg']} onChange={(v) => setToken('--wc-canvas-bg', v)} />
-                  <ColorRow label={es ? 'Paneles' : 'Panel surface'} value={tokens['--wc-surface-panel']} onChange={(v) => setToken('--wc-surface-panel', v)} />
-                  <ColorRow label={es ? 'Marco base' : 'Frame surface'} value={tokens['--wc-surface-frame']} onChange={(v) => setToken('--wc-surface-frame', v)} />
-                  <ColorRow label={es ? 'Acento' : 'Accent'} value={tokens['--wc-accent']} onChange={(v) => setToken('--wc-accent', v)} />
-                  <ColorRow label={es ? 'Acento hover' : 'Accent hover'} value={tokens['--wc-accent-hover']} onChange={(v) => setToken('--wc-accent-hover', v)} />
-                  <ColorRow label={es ? 'Texto principal' : 'Primary text'} value={tokens['--wc-text-primary']} onChange={(v) => setToken('--wc-text-primary', v)} />
-                  <ColorRow label={es ? 'Texto secundario' : 'Secondary text'} value={tokens['--wc-text-secondary']} onChange={(v) => setToken('--wc-text-secondary', v)} />
+                  <ColorRow label={es ? 'Fondo canvas' : 'Canvas bg'} value={tokens['--wc-canvas-bg']} modified={isTokenModified('--wc-canvas-bg')} onReset={() => setToken('--wc-canvas-bg', DEFAULT_TOKENS['--wc-canvas-bg'])} onChange={(v) => setToken('--wc-canvas-bg', v)} />
+                  <ColorRow label={es ? 'Paneles' : 'Panel surface'} value={tokens['--wc-surface-panel']} modified={isTokenModified('--wc-surface-panel')} onReset={() => setToken('--wc-surface-panel', DEFAULT_TOKENS['--wc-surface-panel'])} onChange={(v) => setToken('--wc-surface-panel', v)} />
+                  <ColorRow label={es ? 'Marco base' : 'Frame surface'} value={tokens['--wc-surface-frame']} modified={isTokenModified('--wc-surface-frame')} onReset={() => setToken('--wc-surface-frame', DEFAULT_TOKENS['--wc-surface-frame'])} onChange={(v) => setToken('--wc-surface-frame', v)} />
+                  <ColorRow label={es ? 'Acento' : 'Accent'} value={tokens['--wc-accent']} modified={isTokenModified('--wc-accent')} onReset={() => setToken('--wc-accent', DEFAULT_TOKENS['--wc-accent'])} onChange={(v) => setToken('--wc-accent', v)} />
+                  <ColorRow label={es ? 'Acento hover' : 'Accent hover'} value={tokens['--wc-accent-hover']} modified={isTokenModified('--wc-accent-hover')} onReset={() => setToken('--wc-accent-hover', DEFAULT_TOKENS['--wc-accent-hover'])} onChange={(v) => setToken('--wc-accent-hover', v)} />
+                  <ColorRow label={es ? 'Texto principal' : 'Primary text'} value={tokens['--wc-text-primary']} modified={isTokenModified('--wc-text-primary')} onReset={() => setToken('--wc-text-primary', DEFAULT_TOKENS['--wc-text-primary'])} onChange={(v) => setToken('--wc-text-primary', v)} />
+                  <ColorRow label={es ? 'Texto secundario' : 'Secondary text'} value={tokens['--wc-text-secondary']} modified={isTokenModified('--wc-text-secondary')} onReset={() => setToken('--wc-text-secondary', DEFAULT_TOKENS['--wc-text-secondary'])} onChange={(v) => setToken('--wc-text-secondary', v)} />
                 </div>
               </Section>
 
@@ -969,9 +1106,11 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
               <Section title={es ? 'Tipografía y fuentes' : 'Typography & Fonts'}>
                 <div className="space-y-2">
                   <div>
-                    <label className="block text-[10px] text-zinc-400 mb-1">
-                      {es ? 'Fuente global' : 'Global font family'}
-                    </label>
+                    <FieldLabel
+                      label={es ? 'Fuente global' : 'Global font family'}
+                      modified={isTokenModified('--wc-font-family')}
+                      onReset={() => setToken('--wc-font-family', DEFAULT_TOKENS['--wc-font-family'])}
+                    />
                     <select
                       value={tokens['--wc-font-family']}
                       onChange={(e) => setToken('--wc-font-family', e.target.value)}
@@ -1026,21 +1165,25 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                     </div>
                   )}
 
-                  <RangeRow label={es ? 'Título panel' : 'Title size'} value={parsePx(tokens['--wc-title-size'], 12)} min={10} max={22} unit="px" onChange={(n) => setToken('--wc-title-size', `${n}px`)} />
-                  <RangeRow label={es ? 'Sección' : 'Section size'} value={parsePx(tokens['--wc-section-title-size'], 11)} min={9} max={18} unit="px" onChange={(n) => setToken('--wc-section-title-size', `${n}px`)} />
-                  <RangeRow label={es ? 'Texto base' : 'Body size'} value={parsePx(tokens['--wc-body-size'], 12)} min={10} max={18} unit="px" onChange={(n) => setToken('--wc-body-size', `${n}px`)} />
-                  <RangeRow label={es ? 'Meta / etiquetas' : 'Meta size'} value={parsePx(tokens['--wc-meta-size'], 10)} min={8} max={14} unit="px" onChange={(n) => setToken('--wc-meta-size', `${n}px`)} />
-                  <RangeRow label={es ? 'Interlineado' : 'Line height'} value={parseFloat(tokens['--wc-line-height']) || 1.4} min={1} max={2} step={0.05} unit="" onChange={(n) => setToken('--wc-line-height', `${n}`)} />
-                  <RangeRow label={es ? 'Espaciado letras' : 'Letter spacing'} value={parsePx(tokens['--wc-letter-spacing'], 0)} min={-1} max={3} step={0.25} unit="px" onChange={(n) => setToken('--wc-letter-spacing', `${n}px`)} />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <UnitField label={es ? 'Título panel' : 'Title size'} value={tokens['--wc-title-size']} modified={isTokenModified('--wc-title-size')} onReset={() => setToken('--wc-title-size', DEFAULT_TOKENS['--wc-title-size'])} onChange={(v) => setToken('--wc-title-size', v)} />
+                    <UnitField label={es ? 'Sección' : 'Section size'} value={tokens['--wc-section-title-size']} modified={isTokenModified('--wc-section-title-size')} onReset={() => setToken('--wc-section-title-size', DEFAULT_TOKENS['--wc-section-title-size'])} onChange={(v) => setToken('--wc-section-title-size', v)} />
+                    <UnitField label={es ? 'Texto base' : 'Body size'} value={tokens['--wc-body-size']} modified={isTokenModified('--wc-body-size')} onReset={() => setToken('--wc-body-size', DEFAULT_TOKENS['--wc-body-size'])} onChange={(v) => setToken('--wc-body-size', v)} />
+                    <UnitField label={es ? 'Meta / etiquetas' : 'Meta size'} value={tokens['--wc-meta-size']} modified={isTokenModified('--wc-meta-size')} onReset={() => setToken('--wc-meta-size', DEFAULT_TOKENS['--wc-meta-size'])} onChange={(v) => setToken('--wc-meta-size', v)} />
+                    <UnitField label={es ? 'Interlineado' : 'Line height'} value={tokens['--wc-line-height']} allowUnitless modified={isTokenModified('--wc-line-height')} onReset={() => setToken('--wc-line-height', DEFAULT_TOKENS['--wc-line-height'])} onChange={(v) => setToken('--wc-line-height', v)} />
+                    <UnitField label={es ? 'Espaciado letras' : 'Letter spacing'} value={tokens['--wc-letter-spacing']} modified={isTokenModified('--wc-letter-spacing')} onReset={() => setToken('--wc-letter-spacing', DEFAULT_TOKENS['--wc-letter-spacing'])} onChange={(v) => setToken('--wc-letter-spacing', v)} />
+                  </div>
                 </div>
               </Section>
 
               {/* Spacing & Radii */}
               <Section title={es ? 'Espacios y radios' : 'Spacing & Radii'}>
                 <div className="space-y-2">
-                  <RangeRow label={es ? 'Padding botón X' : 'Button pad X'} value={parsePx(tokens['--wc-btn-pad-x'], 12)} min={4} max={28} unit="px" onChange={(n) => setToken('--wc-btn-pad-x', `${n}px`)} />
-                  <RangeRow label={es ? 'Padding botón Y' : 'Button pad Y'} value={parsePx(tokens['--wc-btn-pad-y'], 6)} min={2} max={16} unit="px" onChange={(n) => setToken('--wc-btn-pad-y', `${n}px`)} />
-                  <RangeRow label={es ? 'Gap UI' : 'UI gap'} value={parsePx(tokens['--wc-ui-gap'], 8)} min={2} max={24} unit="px" onChange={(n) => setToken('--wc-ui-gap', `${n}px`)} />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <UnitField label={es ? 'Pad botón X' : 'Btn pad X'} value={tokens['--wc-btn-pad-x']} modified={isTokenModified('--wc-btn-pad-x')} onReset={() => setToken('--wc-btn-pad-x', DEFAULT_TOKENS['--wc-btn-pad-x'])} onChange={(v) => setToken('--wc-btn-pad-x', v)} />
+                    <UnitField label={es ? 'Pad botón Y' : 'Btn pad Y'} value={tokens['--wc-btn-pad-y']} modified={isTokenModified('--wc-btn-pad-y')} onReset={() => setToken('--wc-btn-pad-y', DEFAULT_TOKENS['--wc-btn-pad-y'])} onChange={(v) => setToken('--wc-btn-pad-y', v)} />
+                    <UnitField label={es ? 'Gap UI' : 'UI gap'} value={tokens['--wc-ui-gap']} modified={isTokenModified('--wc-ui-gap')} onReset={() => setToken('--wc-ui-gap', DEFAULT_TOKENS['--wc-ui-gap'])} onChange={(v) => setToken('--wc-ui-gap', v)} />
+                  </div>
                   <label className="flex items-center gap-2 text-[10px] text-zinc-400 cursor-pointer pt-1">
                     <input
                       type="checkbox"
@@ -1050,9 +1193,11 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
                     />
                     <span>{es ? 'Sincronizar radios anidados' : 'Sync nested border-radius'}</span>
                   </label>
-                  <RangeRow label={es ? 'Radio externo' : 'Outer radius'} value={parsePx(tokens['--wc-radius-outer'], 16)} min={0} max={32} unit="px" onChange={(n) => setToken('--wc-radius-outer', `${n}px`)} />
-                  <RangeRow label={es ? 'Radio tarjetas' : 'Card radius'} value={parsePx(tokens['--wc-radius-card'], 12)} min={0} max={24} unit="px" onChange={(n) => setToken('--wc-radius-card', `${n}px`)} />
-                  <RangeRow label={es ? 'Radio controles' : 'Control radius'} value={parsePx(tokens['--wc-radius-control'], 8)} min={0} max={20} unit="px" onChange={(n) => setToken('--wc-radius-control', `${n}px`)} />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <UnitField label={es ? 'Radio ext.' : 'Outer rad.'} value={tokens['--wc-radius-outer']} modified={isTokenModified('--wc-radius-outer')} onReset={() => setToken('--wc-radius-outer', DEFAULT_TOKENS['--wc-radius-outer'])} onChange={(v) => setToken('--wc-radius-outer', v)} />
+                    <UnitField label={es ? 'Tarjetas' : 'Card rad.'} value={tokens['--wc-radius-card']} modified={isTokenModified('--wc-radius-card')} onReset={() => setToken('--wc-radius-card', DEFAULT_TOKENS['--wc-radius-card'])} onChange={(v) => setToken('--wc-radius-card', v)} />
+                    <UnitField label={es ? 'Controles' : 'Control rad.'} value={tokens['--wc-radius-control']} modified={isTokenModified('--wc-radius-control')} onReset={() => setToken('--wc-radius-control', DEFAULT_TOKENS['--wc-radius-control'])} onChange={(v) => setToken('--wc-radius-control', v)} />
+                  </div>
                 </div>
               </Section>
 
@@ -1092,23 +1237,83 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
   );
 };
 
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div className="space-y-1.5">
-    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 border-b border-white/[0.06] pb-1">
-      {title}
+const Section: React.FC<{
+  title: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}> = ({ title, defaultOpen = true, children }) => {
+  const [sectionOpen, setSectionOpen] = useState(defaultOpen);
+  return (
+    <div className="space-y-1.5">
+      <button
+        type="button"
+        onClick={() => setSectionOpen((v) => !v)}
+        className="w-full flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-200 border-b border-white/[0.06] pb-1 cursor-pointer transition-colors"
+      >
+        <span className="flex items-center gap-1 min-w-0">
+          {sectionOpen ? (
+            <ChevronDown className="w-3 h-3 shrink-0 text-zinc-500" />
+          ) : (
+            <ChevronRight className="w-3 h-3 shrink-0 text-zinc-500" />
+          )}
+          <span className="truncate">{title}</span>
+        </span>
+      </button>
+      {sectionOpen && children}
     </div>
-    {children}
-  </div>
+  );
+};
+
+const ResetButton: React.FC<{
+  modified?: boolean;
+  onReset?: () => void;
+  title?: string;
+}> = ({ modified = false, onReset, title = 'Reset' }) => {
+  if (!onReset) return null;
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onReset();
+      }}
+      title={title}
+      className={`p-0.5 rounded transition-colors cursor-pointer shrink-0 ${
+        modified
+          ? 'text-blue-400 hover:text-blue-200 hover:bg-blue-500/20'
+          : 'text-zinc-600 hover:text-zinc-200 hover:bg-white/10'
+      }`}
+    >
+      <RotateCcw className="w-2.5 h-2.5" />
+    </button>
+  );
+};
+
+const FieldLabel: React.FC<{
+  label: string;
+  modified?: boolean;
+  onReset?: () => void;
+}> = ({ label, modified, onReset }) => (
+  <span className="flex items-center justify-between gap-1 text-[9px] text-zinc-500 mb-0.5 min-w-0">
+    <span className={`truncate ${modified ? 'text-blue-300 font-medium' : ''}`}>{label}</span>
+    <ResetButton modified={modified} onReset={onReset} title={`Reset ${label}`} />
+  </span>
 );
 
 const ColorRow: React.FC<{
   label: string;
   value: string;
+  modified?: boolean;
+  onReset?: () => void;
   onChange: (val: string) => void;
-}> = ({ label, value, onChange }) => (
+}> = ({ label, value, modified, onReset, onChange }) => (
   <div className="flex items-center justify-between gap-2">
-    <span className="text-[10px] text-zinc-400 truncate">{label}</span>
-    <div className="flex items-center gap-1.5 shrink-0">
+    <span className={`text-[10px] truncate ${modified ? 'text-blue-300 font-medium' : 'text-zinc-400'}`}>
+      {label}
+    </span>
+    <div className="flex items-center gap-1 shrink-0">
+      <ResetButton modified={modified} onReset={onReset} title={`Reset ${label}`} />
       <input
         type="color"
         value={toHexColor(value)}
@@ -1132,10 +1337,14 @@ const RangeRow: React.FC<{
   max: number;
   step?: number;
   unit: string;
+  modified?: boolean;
+  onReset?: () => void;
   onChange: (val: number) => void;
-}> = ({ label, value, min, max, step = 1, unit, onChange }) => (
-  <div className="flex items-center gap-2">
-    <span className="text-[10px] text-zinc-400 w-24 truncate shrink-0">{label}</span>
+}> = ({ label, value, min, max, step = 1, unit, modified, onReset, onChange }) => (
+  <div className="flex items-center gap-1.5">
+    <span className={`text-[10px] w-20 truncate shrink-0 ${modified ? 'text-blue-300 font-medium' : 'text-zinc-400'}`}>
+      {label}
+    </span>
     <input
       type="range"
       min={min}
@@ -1145,36 +1354,158 @@ const RangeRow: React.FC<{
       onChange={(e) => onChange(Number(e.target.value))}
       className="flex-1 accent-blue-500 h-1 cursor-pointer"
     />
-    <span className="text-[10px] font-mono text-zinc-300 w-10 text-right shrink-0">
+    <span className="text-[10px] font-mono text-zinc-300 w-8 text-right shrink-0">
       {value}{unit}
     </span>
+    <ResetButton modified={modified} onReset={onReset} title={`Reset ${label}`} />
   </div>
 );
 
-const TextField: React.FC<{
+const CSS_UNITS = ['px', '%', 'em', 'rem', 'vw', 'vh', 'ch', 'vmin', 'vmax'] as const;
+
+function splitCssUnit(raw: string, allowUnitless = false): { num: string; unit: string } {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { num: '', unit: allowUnitless ? '' : 'px' };
+  if (trimmed === 'auto' || trimmed === 'normal' || trimmed === 'none') {
+    return { num: '', unit: 'auto' };
+  }
+  const m = trimmed.match(/^(-?\d*\.?\d+)\s*([a-z%]*)$/i);
+  if (m) {
+    const unit = m[2].toLowerCase();
+    return {
+      num: m[1],
+      unit: unit || (allowUnitless ? '' : 'px'),
+    };
+  }
+  return { num: trimmed, unit: allowUnitless ? '' : 'px' };
+}
+
+const UnitField: React.FC<{
   label: string;
   value: string;
+  allowAuto?: boolean;
+  allowUnitless?: boolean;
+  modified?: boolean;
+  onReset?: () => void;
   onChange: (val: string) => void;
-}> = ({ label, value, onChange }) => (
-  <label className="block">
-    <span className="block text-[9px] text-zinc-500 mb-0.5">{label}</span>
-    <input
-      type="text"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full bg-black/40 border border-white/10 rounded px-1.5 py-1 text-[10px] font-mono text-zinc-200 focus:outline-none focus:border-blue-500"
-    />
-  </label>
-);
+}> = ({ label, value, allowAuto = false, allowUnitless = false, modified, onReset, onChange }) => {
+  const parsed = splitCssUnit(value, allowUnitless);
+  const [draftNum, setDraftNum] = useState(parsed.num);
+  const [unit, setUnit] = useState(parsed.unit);
+  const isFocusedRef = useRef(false);
+
+  useEffect(() => {
+    if (isFocusedRef.current) return;
+    const p = splitCssUnit(value, allowUnitless);
+    setDraftNum(p.num);
+    setUnit(p.unit);
+  }, [value, allowUnitless]);
+
+  const applyLive = (nextNum: string, nextUnit: string, normalizeDraft = false) => {
+    const trimmed = nextNum.trim();
+    if (nextUnit === 'auto') {
+      onChange('auto');
+      return;
+    }
+    if (!trimmed) {
+      if (normalizeDraft) onChange('');
+      return;
+    }
+    // If user typed a value with an inline unit (e.g. "1.5rem" or "50%"), respect it directly
+    const inlineMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*(px|%|em|rem|vw|vh|ch|vmin|vmax)$/i);
+    if (inlineMatch) {
+      const inlineUnit = inlineMatch[2].toLowerCase();
+      if (normalizeDraft) setDraftNum(inlineMatch[1]);
+      setUnit(inlineUnit);
+      onChange(`${inlineMatch[1]}${inlineUnit}`);
+      return;
+    }
+    // Bare complete number -> apply immediately in real time (auto-px unless unitless allowed)
+    if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+      const finalUnit = nextUnit || (allowUnitless ? '' : 'px');
+      onChange(`${trimmed}${finalUnit}`);
+      return;
+    }
+    if (normalizeDraft) {
+      onChange(trimmed);
+    }
+  };
+
+  const unitOptions = [
+    ...(allowUnitless ? [{ value: '', label: '—' }] : []),
+    ...CSS_UNITS.map((u) => ({ value: u, label: u })),
+    ...(allowAuto ? [{ value: 'auto', label: 'auto' }] : []),
+  ];
+
+  return (
+    <label className="block min-w-0">
+      <FieldLabel label={label} modified={modified} onReset={onReset} />
+      <div className="flex items-stretch bg-black/40 border border-white/10 focus-within:border-blue-500 rounded overflow-hidden">
+        <input
+          type="text"
+          value={unit === 'auto' ? 'auto' : draftNum}
+          disabled={unit === 'auto'}
+          placeholder={allowUnitless ? '1.4' : '0'}
+          onFocus={() => {
+            isFocusedRef.current = true;
+          }}
+          onChange={(e) => {
+            const v = e.target.value;
+            setDraftNum(v);
+            applyLive(v, unit, false);
+          }}
+          onBlur={() => {
+            isFocusedRef.current = false;
+            applyLive(draftNum, unit, true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              isFocusedRef.current = false;
+              applyLive(draftNum, unit, true);
+              (e.target as HTMLInputElement).blur();
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              const cur = parseFloat(draftNum);
+              if (Number.isFinite(cur) && unit !== 'auto') {
+                e.preventDefault();
+                const delta = (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
+                const next = String(Math.round((cur + delta) * 100) / 100);
+                setDraftNum(next);
+                applyLive(next, unit, false);
+              }
+            }
+          }}
+          className="flex-1 min-w-0 w-full bg-transparent px-1.5 py-1 text-[10px] font-mono text-zinc-200 focus:outline-none disabled:text-zinc-500"
+        />
+        <select
+          value={unitOptions.some((o) => o.value === unit) ? unit : allowUnitless ? '' : 'px'}
+          onChange={(e) => {
+            const nextUnit = e.target.value;
+            setUnit(nextUnit);
+            applyLive(draftNum, nextUnit, true);
+          }}
+          className="bg-white/[0.06] hover:bg-white/10 border-l border-white/10 px-1 py-0.5 text-[9px] font-mono text-zinc-300 focus:outline-none cursor-pointer shrink-0"
+        >
+          {unitOptions.map((opt) => (
+            <option key={opt.label} value={opt.value} className="bg-[#1b1b1f]">
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </label>
+  );
+};
 
 const SelectField: React.FC<{
   label: string;
   value: string;
   options: string[];
+  modified?: boolean;
+  onReset?: () => void;
   onChange: (val: string) => void;
-}> = ({ label, value, options, onChange }) => (
-  <label className="block">
-    <span className="block text-[9px] text-zinc-500 mb-0.5">{label}</span>
+}> = ({ label, value, options, modified, onReset, onChange }) => (
+  <label className="block min-w-0">
+    <FieldLabel label={label} modified={modified} onReset={onReset} />
     <select
       value={options.includes(value) ? value : options[0]}
       onChange={(e) => onChange(e.target.value)}
