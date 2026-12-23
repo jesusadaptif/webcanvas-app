@@ -7,8 +7,11 @@ interface FrameGroupBoxProps {
   group: WebFrameGroup;
   members: WebFrame[];
   isSelected?: boolean;
+  isHovered?: boolean;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
+  isReceiving?: boolean;
+  isExiting?: boolean;
   isDraggingGroup?: boolean;
   isDetaching?: boolean;
   detachingFrameId?: string | null;
@@ -17,6 +20,8 @@ interface FrameGroupBoxProps {
   resolvedCommentsCount?: number;
   getFrameSpan: (f: WebFrame) => { w: number; h: number };
   onPointerDownHeader: (group: WebFrameGroup, e: React.PointerEvent) => void;
+  onDoubleClickGroup?: (groupId: string) => void;
+  onHoverGroup?: (groupId: string | null) => void;
   onContextMenuGroup: (groupId: string, x: number, y: number) => void;
   onRenameGroup: (groupId: string, name: string) => void;
   onCommitRenameGroup: (groupId: string) => void;
@@ -31,8 +36,11 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   group,
   members,
   isSelected = false,
+  isHovered: isHoveredProp,
   isPreSelected = false,
   isDropTarget = false,
+  isReceiving = false,
+  isExiting = false,
   isDraggingGroup = false,
   isDetaching = false,
   detachingFrameId = null,
@@ -41,6 +49,8 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   resolvedCommentsCount = 0,
   getFrameSpan,
   onPointerDownHeader,
+  onDoubleClickGroup,
+  onHoverGroup,
   onContextMenuGroup,
   onRenameGroup,
   onCommitRenameGroup,
@@ -49,7 +59,8 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
 }) => {
   const { t } = useI18n();
   const [showColorPicker, setShowColorPicker] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
+  const [localHovered, setLocalHovered] = useState(false);
+  const isHovered = isHoveredProp !== undefined ? isHoveredProp : localHovered;
   const colorPickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,7 +80,8 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [showColorPicker]);
-  if (members.length < 2) return null;
+  if (!isExiting && members.length < 2) return null;
+  if (members.length === 0) return null;
 
   const groupHex = group.color || GROUP_COLORS[0].hex;
 
@@ -100,8 +112,18 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   return (
     <div
       onPointerDown={(e) => onPointerDownHeader(group, e)}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onDoubleClickGroup?.(group.id);
+      }}
+      onMouseEnter={() => {
+        setLocalHovered(true);
+        onHoverGroup?.(group.id);
+      }}
+      onMouseLeave={() => {
+        setLocalHovered(false);
+        onHoverGroup?.(null);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -112,15 +134,15 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
         top: boxTop,
         width: boxWidth,
         height: boxHeight,
-        borderColor: isPreSelected || isDropTarget
+        borderColor: isPreSelected || isDropTarget || isReceiving
           ? '#60a5fa'
           : isSelected
             ? groupHex
             : isHovered
               ? groupHex
               : `${groupHex}66`,
-        backgroundColor: isPreSelected || isDropTarget
-          ? 'rgba(96, 165, 250, 0.08)'
+        backgroundColor: isPreSelected || isDropTarget || isReceiving
+          ? 'rgba(96, 165, 250, 0.12)'
           : isSelected
             ? `${groupHex}14`
             : isHovered
@@ -135,13 +157,15 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
               : undefined,
       }}
       className={`absolute z-0 rounded-2xl border-2 cursor-move ${
+        isExiting ? 'wc-group-exit' : isReceiving ? 'wc-group-receive' : ''
+      } ${
         isDraggingGroup
           ? 'opacity-70 transition-[border-color,background-color,box-shadow,opacity] duration-150'
           : 'transition-[left,top,width,height,border-color,background-color,box-shadow,opacity] duration-200 ease-out'
       } ${
         isDetaching
           ? 'opacity-45 border-dashed'
-          : isSelected || isPreSelected || isDropTarget
+          : isSelected || isPreSelected || isDropTarget || isReceiving
             ? 'border-solid'
             : 'border-dashed hover:border-blue-400/80'
       }`}

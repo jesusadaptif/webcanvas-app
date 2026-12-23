@@ -169,6 +169,29 @@ export default function App() {
   const [detachingFrameId, setDetachingFrameId] = useState<string | null>(null);
   const [detachingGroupId, setDetachingGroupId] = useState<string | null>(null);
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [receivingGroupId, setReceivingGroupId] = useState<string | null>(null);
+  const [exitingGroups, setExitingGroups] = useState<
+    Array<{ key: string; group: WebFrameGroup; members: WebFrame[] }>
+  >([]);
+  const triggerGroupExit = useCallback((group: WebFrameGroup, members: WebFrame[]) => {
+    if (members.length === 0) return;
+    const key = `${group.id}-${Date.now()}`;
+    setExitingGroups((prev) => [...prev, { key, group, members }]);
+    window.setTimeout(() => {
+      setExitingGroups((prev) => prev.filter((item) => item.key !== key));
+    }, 300);
+  }, []);
+  const receivingGroupTimerRef = useRef<number | null>(null);
+  const triggerGroupReceive = useCallback((groupId: string) => {
+    if (receivingGroupTimerRef.current !== null) {
+      window.clearTimeout(receivingGroupTimerRef.current);
+    }
+    setReceivingGroupId(groupId);
+    receivingGroupTimerRef.current = window.setTimeout(() => {
+      setReceivingGroupId((cur) => (cur === groupId ? null : cur));
+      receivingGroupTimerRef.current = null;
+    }, 460);
+  }, []);
   const [snapPreviewBox, setSnapPreviewBox] = useState<{
     x: number;
     y: number;
@@ -193,8 +216,12 @@ export default function App() {
   const [spacePressed, setSpacePressed] = useState(false);
   const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null);
+  const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null);
   const selectedGroupIdRef = useRef<string | null>(null);
   selectedGroupIdRef.current = selectedGroupId;
+  const enteredGroupIdRef = useRef<string | null>(null);
+  enteredGroupIdRef.current = enteredGroupId;
   const [preSelectedFrameIds, setPreSelectedFrameIds] = useState<Set<string>>(() => new Set());
   const [preSelectedGroupIds, setPreSelectedGroupIds] = useState<Set<string>>(() => new Set());
   const [dropTargetFrameId, setDropTargetFrameId] = useState<string | null>(null);
@@ -716,6 +743,7 @@ export default function App() {
         setDraftPin(null);
         setActiveCommentId(null);
         setSelectedGroupId(null);
+        setEnteredGroupId(null);
         setSelectedFrameIds([]);
         setContextMenu(null);
         setGroupContextMenu(null);
@@ -875,6 +903,7 @@ export default function App() {
     setGroupContextMenu(null);
     if (effectiveTool === 'select' && e.button === 0 && !e.shiftKey) {
       setSelectedGroupId(null);
+        setEnteredGroupId(null);
     }
 
     if (effectiveTool === 'hand' || e.button === 1) {
@@ -1014,6 +1043,7 @@ export default function App() {
         } else if (!additive) {
           setSelectedFrameIds([]);
           setSelectedGroupId(null);
+        setEnteredGroupId(null);
         }
       };
 
@@ -1136,7 +1166,6 @@ export default function App() {
   const GROUP_PAD_TOP = 78;
   const GROUP_PAD_BOTTOM = 40;
   const GROUP_GAP = 40;
-  const GROUP_PROXIMITY = 60;
   const DETACH_OVERFLOW_PX = 55;
   const DETACH_OUTSIDE_PCT = 0.5;
   const ELASTIC_RESISTANCE = 0.55;
@@ -1184,12 +1213,14 @@ export default function App() {
       const dTop = dragged.y;
       const dRight = dLeft + dSpan.w;
       const dBottom = dTop + dSpan.h;
+      // Dynamic proximity in world coords: comfortable ~80px visual distance at any zoom (min 120px world)
+      const proximity = Math.min(320, Math.max(120, Math.round(80 / Math.max(0.2, zoom))));
 
       const hitGroup = existingGroups.find((g) => {
         if (g.frameIds.includes(dragged.id)) return false;
         const members = proj.frames.filter((f) => g.frameIds.includes(f.id));
         if (members.length < 2) return false;
-        const gb = getGroupBounds(members, GROUP_PROXIMITY);
+        const gb = getGroupBounds(members, proximity);
         return (
           Math.min(dRight, gb.maxX) - Math.max(dLeft, gb.minX) > 0 &&
           Math.min(dBottom, gb.maxY) - Math.max(dTop, gb.minY) > 0
@@ -1208,11 +1239,11 @@ export default function App() {
         if (existingGroups.some((g) => g.frameIds.includes(other.id))) return false;
         const oSpan = getFrameSpan(other);
         const iw =
-          Math.min(dRight, other.x + oSpan.w + GROUP_PROXIMITY) -
-          Math.max(dLeft, other.x - GROUP_PROXIMITY);
+          Math.min(dRight, other.x + oSpan.w + proximity) -
+          Math.max(dLeft, other.x - proximity);
         const ih =
-          Math.min(dBottom, other.y + oSpan.h + GROUP_PROXIMITY) -
-          Math.max(dTop, other.y - GROUP_PROXIMITY);
+          Math.min(dBottom, other.y + oSpan.h + proximity) -
+          Math.max(dTop, other.y - proximity);
         return iw > 0 && ih > 0;
       });
       if (hitFrame) {
@@ -1220,7 +1251,7 @@ export default function App() {
       }
       return null;
     },
-    [getFrameSpan, getGroupBounds],
+    [getFrameSpan, getGroupBounds, zoom],
   );
 
   const clearDragGroupVisuals = useCallback(() => {
@@ -1298,49 +1329,86 @@ export default function App() {
         setDetachingGroupId(isDetached ? ownGroup.id : null);
 
         if (isDetached) {
-          setElasticGroupBox(null);
-          setSnapPreviewBox(null);
+          setElasticGroupBox((prev) => (prev === null ? prev : null));
+          setSnapPreviewBox((prev) => (prev === null ? prev : null));
         } else {
           if (otherMembers.length > 0) {
-            setSnapPreviewBox(computeHorizontalSlot(otherMembers, dragged).slotBox);
+            const nextSlot = computeHorizontalSlot(otherMembers, dragged).slotBox;
+            setSnapPreviewBox((prev) =>
+              prev && nextSlot &&
+              prev.x === nextSlot.x &&
+              prev.y === nextSlot.y &&
+              prev.width === nextSlot.width &&
+              prev.height === nextSlot.height
+                ? prev
+                : nextSlot,
+            );
           }
           const left = orig.minX - overLeft * ELASTIC_RESISTANCE;
           const top = orig.minY - overTop * ELASTIC_RESISTANCE;
           const right = orig.maxX + overRight * ELASTIC_RESISTANCE;
           const bottom = orig.maxY + overBottom * ELASTIC_RESISTANCE;
-          setElasticGroupBox({
+          const nextElastic = {
             groupId: ownGroup.id,
             left,
             top,
             width: right - left,
             height: bottom - top,
-          });
+          };
+          setElasticGroupBox((prev) =>
+            prev &&
+            prev.groupId === nextElastic.groupId &&
+            prev.left === nextElastic.left &&
+            prev.top === nextElastic.top &&
+            prev.width === nextElastic.width &&
+            prev.height === nextElastic.height
+              ? prev
+              : nextElastic,
+          );
         }
         return;
       }
 
       // Free page dragging: show Drop Target Highlight only (never mutate groups mid-drag)
-      setDetachingFrameId(null);
-      setDetachingGroupId(null);
-      setElasticGroupBox(null);
+      setDetachingFrameId((prev) => (prev === null ? prev : null));
+      setDetachingGroupId((prev) => (prev === null ? prev : null));
+      setElasticGroupBox((prev) => (prev === null ? prev : null));
       dragGroupOrigBoundsRef.current = null;
 
       const target = findProximityTarget(proj, dragged);
       if (!target) {
-        setDropTargetFrameId(null);
-        setDropTargetGroupId(null);
-        setSnapPreviewBox(null);
+        setDropTargetFrameId((prev) => (prev === null ? prev : null));
+        setDropTargetGroupId((prev) => (prev === null ? prev : null));
+        setSnapPreviewBox((prev) => (prev === null ? prev : null));
         return;
       }
 
       if (target.kind === 'group') {
-        setDropTargetGroupId(target.group.id);
-        setDropTargetFrameId(null);
-        setSnapPreviewBox(computeHorizontalSlot(target.members, dragged).slotBox);
+        setDropTargetGroupId((prev) => (prev === target.group.id ? prev : target.group.id));
+        setDropTargetFrameId((prev) => (prev === null ? prev : null));
+        const nextSlot = computeHorizontalSlot(target.members, dragged).slotBox;
+        setSnapPreviewBox((prev) =>
+          prev && nextSlot &&
+          prev.x === nextSlot.x &&
+          prev.y === nextSlot.y &&
+          prev.width === nextSlot.width &&
+          prev.height === nextSlot.height
+            ? prev
+            : nextSlot,
+        );
       } else {
-        setDropTargetFrameId(target.frame.id);
-        setDropTargetGroupId(null);
-        setSnapPreviewBox(computeHorizontalSlot([target.frame], dragged).slotBox);
+        setDropTargetFrameId((prev) => (prev === target.frame.id ? prev : target.frame.id));
+        setDropTargetGroupId((prev) => (prev === null ? prev : null));
+        const nextSlot = computeHorizontalSlot([target.frame], dragged).slotBox;
+        setSnapPreviewBox((prev) =>
+          prev && nextSlot &&
+          prev.x === nextSlot.x &&
+          prev.y === nextSlot.y &&
+          prev.width === nextSlot.width &&
+          prev.height === nextSlot.height
+            ? prev
+            : nextSlot,
+        );
       }
     },
     [
@@ -1367,7 +1435,9 @@ export default function App() {
         );
         if (otherMembers.length === 0) return;
 
-        const bounds = origBounds || getGroupBounds(otherMembers);
+        const bounds =
+          origBounds ||
+          getGroupBounds([...otherMembers, { ...dragged, x: origPos.x, y: origPos.y }]);
         const dSpan = getFrameSpan(dragged);
         const maxOverflow = Math.max(
           0,
@@ -1401,6 +1471,8 @@ export default function App() {
           pushUndoSnapshot(proj);
           const remainingIds = ownGroup.frameIds.filter((id) => id !== dragged.id);
           if (remainingIds.length <= 1) {
+            // Only wrap the remaining member(s) in the exit animation, excluding the dragged-out page
+            triggerGroupExit(ownGroup, proj.frames.filter((f) => remainingIds.includes(f.id)));
             const nextGroups = existingGroups.filter((g) => g.id !== ownGroup.id);
             projectRef.current = { ...proj, groups: nextGroups };
             setProject((prev) =>
@@ -1408,6 +1480,7 @@ export default function App() {
             );
             persistAtomicOp(proj.id, { op: 'group:delete', groupId: ownGroup.id });
             if (selectedGroupIdRef.current === ownGroup.id) setSelectedGroupId(null);
+            if (enteredGroupIdRef.current === ownGroup.id) setEnteredGroupId(null);
           } else {
             const updatedGroup: WebFrameGroup = { ...ownGroup, frameIds: remainingIds };
             const nextGroups = existingGroups.map((g) =>
@@ -1492,6 +1565,7 @@ export default function App() {
           persistAtomicOp(proj.id, { op: 'frame:update', frame: mf });
         }
         persistAtomicOp(proj.id, { op: 'group:upsert', group: updatedGroup });
+        triggerGroupReceive(updatedGroup.id);
       } else {
         const { orderedIds, movedMap } = computeHorizontalSlot([target.frame], dragged);
         const newGroup: WebFrameGroup = {
@@ -1520,6 +1594,7 @@ export default function App() {
           persistAtomicOp(proj.id, { op: 'frame:update', frame: mf });
         }
         persistAtomicOp(proj.id, { op: 'group:upsert', group: newGroup });
+        triggerGroupReceive(newGroup.id);
       }
     },
     [
@@ -1531,6 +1606,8 @@ export default function App() {
       pushUndoSnapshot,
       sendWs,
       persistAtomicOp,
+      triggerGroupReceive,
+      triggerGroupExit,
     ],
   );
 
@@ -1618,23 +1695,19 @@ export default function App() {
     const target = groups.find((g) => g.id === groupId);
     if (!target) return;
     pushUndoSnapshot(project);
+    triggerGroupExit(
+      target,
+      project.frames.filter((f) => target.frameIds.includes(f.id)),
+    );
 
-    const restoredMap = new Map<string, WebFrame>();
-    const nextFrames = project.frames.map((f) => {
-      if (!target.frameIds.includes(f.id)) return f;
-      const saved = target.savedPositions?.[f.id];
-      if (!saved) return f;
-      const restored = { ...f, x: saved.x, y: saved.y };
-      restoredMap.set(f.id, restored);
-      return restored;
-    });
-
+    // Keep pages right where they currently are when ungrouping
     const nextGroups = groups.filter((g) => g.id !== groupId);
-    setProject({ ...project, frames: nextFrames, groups: nextGroups });
-    for (const rf of restoredMap.values()) {
-      sendWs({ type: 'frame:update', frame: rf });
-      persistAtomicOp(project.id, { op: 'frame:update', frame: rf });
-    }
+    projectRef.current = { ...project, groups: nextGroups };
+    setProject((prev) =>
+      prev ? { ...prev, groups: (prev.groups || []).filter((g) => g.id !== groupId) } : prev,
+    );
+    if (selectedGroupIdRef.current === groupId) setSelectedGroupId(null);
+    if (enteredGroupIdRef.current === groupId) setEnteredGroupId(null);
     persistAtomicOp(project.id, { op: 'group:delete', groupId });
   };
 
@@ -1649,6 +1722,7 @@ export default function App() {
       if (targetGroup) {
         handleUngroup(targetGroup.id);
         setSelectedGroupId(null);
+        setEnteredGroupId(null);
       }
     },
   };
@@ -1659,9 +1733,12 @@ export default function App() {
   ) => {
     if (effectiveTool === 'hand' || e.button !== 0) return;
     e.stopPropagation();
-    // Level 1 selection: highlight the group distinctly and unlock hover on inner pages
+    // Single click selects the group (for Ctrl+Shift+G, color, rename, drag) without entering it
     setSelectedGroupId(group.id);
-    setSelectedFrameIds([]);
+    if (enteredGroupIdRef.current !== group.id) {
+      setEnteredGroupId(null);
+      setSelectedFrameIds([]);
+    }
     setDraggingGroupId(group.id);
     const startX = e.clientX;
     const startY = e.clientY;
@@ -1956,8 +2033,8 @@ export default function App() {
   const handleSelectFrame = useCallback((frameId: string, additive = false) => {
     const proj = projectRef.current;
     const parentGroup = proj?.groups?.find((g) => g.frameIds.includes(frameId));
-    if (parentGroup && selectedGroupIdRef.current !== parentGroup.id) {
-      // Strict 2-step selection: first click selects ONLY the parent group, not the inner page
+    if (parentGroup && enteredGroupIdRef.current !== parentGroup.id) {
+      // Single click on a page inside a closed group selects ONLY the group (for Ctrl+Shift+G)
       setSelectedGroupId(parentGroup.id);
       setSelectedFrameIds([]);
       return;
@@ -2647,8 +2724,10 @@ export default function App() {
                   group={group}
                   members={members}
                   isSelected={selectedGroupId === group.id}
+                  isHovered={hoveredGroupId === group.id}
                   isPreSelected={preSelectedGroupIds.has(group.id)}
                   isDropTarget={dropTargetGroupId === group.id}
+                  isReceiving={receivingGroupId === group.id}
                   isDraggingGroup={draggingGroupId === group.id}
                   isDetaching={detachingGroupId === group.id}
                   detachingFrameId={detachingGroupId === group.id ? detachingFrameId : null}
@@ -2657,6 +2736,12 @@ export default function App() {
                   resolvedCommentsCount={resolvedCount}
                   getFrameSpan={getFrameSpan}
                   onPointerDownHeader={handleGroupHeaderPointerDown}
+                  onDoubleClickGroup={(groupId) => {
+                    setSelectedGroupId(groupId);
+                    setEnteredGroupId(groupId);
+                    setSelectedFrameIds([]);
+                  }}
+                  onHoverGroup={(groupId) => setHoveredGroupId(groupId)}
                   onContextMenuGroup={(groupId, x, y) => {
                     setContextMenu(null);
                     setGroupContextMenu({ groupId, x, y });
@@ -2668,6 +2753,21 @@ export default function App() {
                 />
               );
             })}
+
+            {exitingGroups.map(({ key, group, members }) => (
+              <FrameGroupBox
+                key={key}
+                group={group}
+                members={members}
+                isExiting
+                getFrameSpan={getFrameSpan}
+                onPointerDownHeader={() => {}}
+                onContextMenuGroup={() => {}}
+                onRenameGroup={() => {}}
+                onCommitRenameGroup={() => {}}
+                onUngroup={() => {}}
+              />
+            ))}
 
             {/* Drop Target Highlight (shows exact snap slot while dragging a page into a group) */}
             {snapPreviewBox && (
@@ -2696,7 +2796,24 @@ export default function App() {
                 isSelected={selectedFrameIds.includes(frame.id)}
                 isMultiSelected={selectedFrameIds.length > 1 && selectedFrameIds.includes(frame.id)}
                 isInGroup={Boolean(parentGroup)}
-                isParentGroupSelected={Boolean(parentGroup && selectedGroupId === parentGroup.id)}
+                isParentGroupSelected={Boolean(parentGroup && enteredGroupId === parentGroup.id)}
+                onEnterParentGroup={
+                  parentGroup
+                    ? () => {
+                        setSelectedGroupId(parentGroup.id);
+                        setEnteredGroupId(parentGroup.id);
+                        setSelectedFrameIds([]);
+                      }
+                    : undefined
+                }
+                onHoverParentGroup={
+                  parentGroup
+                    ? (hovered) =>
+                        setHoveredGroupId((cur) =>
+                          hovered ? parentGroup.id : cur === parentGroup.id ? null : cur,
+                        )
+                    : undefined
+                }
                 isPreSelected={preSelectedFrameIds.has(frame.id)}
                 isDropTarget={dropTargetFrameId === frame.id}
                 isDraggingGroup={Boolean(parentGroup && draggingGroupId === parentGroup.id)}

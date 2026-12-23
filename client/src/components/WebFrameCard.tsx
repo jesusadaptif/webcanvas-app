@@ -50,6 +50,8 @@ interface WebFrameCardProps {
   isMultiSelected?: boolean;
   isInGroup?: boolean;
   isParentGroupSelected?: boolean;
+  onEnterParentGroup?: () => void;
+  onHoverParentGroup?: (hovered: boolean) => void;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
   isDraggingGroup?: boolean;
@@ -112,6 +114,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   isMultiSelected,
   isInGroup = false,
   isParentGroupSelected = false,
+  onEnterParentGroup,
+  onHoverParentGroup,
   isPreSelected = false,
   isDropTarget = false,
   isDraggingGroup = false,
@@ -699,28 +703,20 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     let latestX = origX;
     let latestY = origY;
     let didMove = false;
-    setIsDraggingFrame(true);
+    let rafId: number | null = null;
+    let draggingFlagSet = false;
 
-    const onMove = (ev: PointerEvent) => {
-      const rawDx = ev.clientX - startX;
-      const rawDy = ev.clientY - startY;
-      if (!didMove && Math.hypot(rawDx, rawDy) < 4) return;
-      didMove = true;
-      const dx = rawDx / zoom;
-      const dy = rawDy / zoom;
+    const flushMove = () => {
+      rafId = null;
       if (isMultiSelected && onMoveSelectedFrames) {
-        const stepDx = Math.round(dx - prevDx);
-        const stepDy = Math.round(dy - prevDy);
-        if (stepDx !== 0 || stepDy !== 0) {
-          prevDx += stepDx;
-          prevDy += stepDy;
-          latestX = Math.round(origX + prevDx);
-          latestY = Math.round(origY + prevDy);
-          onMoveSelectedFrames(stepDx, stepDy);
+        const dx = latestX - (origX + prevDx);
+        const dy = latestY - (origY + prevDy);
+        if (dx !== 0 || dy !== 0) {
+          prevDx += dx;
+          prevDy += dy;
+          onMoveSelectedFrames(dx, dy);
         }
       } else {
-        latestX = Math.round(origX + dx);
-        latestY = Math.round(origY + dy);
         onUpdateFrame({
           ...frame,
           x: latestX,
@@ -730,11 +726,30 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       onFrameDragMove?.({ ...frame, x: latestX, y: latestY });
     };
 
+    const onMove = (ev: PointerEvent) => {
+      const rawDx = ev.clientX - startX;
+      const rawDy = ev.clientY - startY;
+      if (!didMove && Math.hypot(rawDx, rawDy) < 4) return;
+      didMove = true;
+      if (!draggingFlagSet) {
+        draggingFlagSet = true;
+        setIsDraggingFrame(true);
+      }
+      latestX = Math.round(origX + rawDx / zoom);
+      latestY = Math.round(origY + rawDy / zoom);
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flushMove);
+      }
+    };
+
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        flushMove();
+      }
       setIsDraggingFrame(false);
-      onFrameDragMove?.(null);
       if (didMove) {
         // Prevent the browser's synthetic click after drag from selecting the page
         suppressNextClickRef.current = true;
@@ -743,12 +758,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         }, 0);
       }
       if (!didMove && selectOnlyOnClick && !isMultiSelected) {
+        onFrameDragMove?.(null);
         onSelectFrame(frame.id);
         return;
       }
       if ((latestX !== origX || latestY !== origY) && !isMultiSelected) {
+        // Call dragEnd BEFORE dragMove(null) so dragGroupOrigBoundsRef is preserved!
         onFrameDragEnd?.({ ...frame, x: latestX, y: latestY }, { x: origX, y: origY });
       }
+      onFrameDragMove?.(null);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -1097,13 +1115,27 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   return (
     <div
-      className={`absolute group transition-opacity duration-150 ${
-        isDraggingFrame || isDraggingGroup ? 'opacity-70 z-30' : ''
+      className={`absolute group ${
+        isDraggingFrame || isDraggingGroup
+          ? 'opacity-70 z-30 will-change-[left,top]'
+          : 'transition-opacity duration-150'
       }`}
       style={{
         left: frame.x,
         top: frame.y,
         width: totalWidth,
+      }}
+      onMouseEnter={() => {
+        if (isInGroup) onHoverParentGroup?.(true);
+      }}
+      onMouseLeave={() => {
+        if (isInGroup) onHoverParentGroup?.(false);
+      }}
+      onDoubleClick={(e) => {
+        if (isInGroup && !isParentGroupSelected) {
+          e.stopPropagation();
+          onEnterParentGroup?.();
+        }
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -1120,7 +1152,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         className={`relative rounded-2xl transition-[box-shadow,border-color] duration-150 ${
           frame.hasMobile
             ? `border-2 ${
-                isSelected ? 'border-solid border-blue-400' : 'border-dashed border-blue-400/50 hover:border-blue-400/80'
+                isSelected
+                  ? 'border-solid border-blue-400'
+                  : allowIndividualHover
+                    ? 'border-dashed border-blue-400/50 hover:border-blue-400/80'
+                    : 'border-dashed border-blue-400/50'
               } bg-blue-500/[0.04] shadow-2xl overflow-visible`
             : 'overflow-visible shadow-2xl'
         } ${
