@@ -2778,6 +2778,7 @@ export default function App() {
                   group={group}
                   members={members}
                   isSelected={selectedGroupId === group.id}
+                  isEntered={enteredGroupId === group.id}
                   isHovered={hoveredGroupId === group.id}
                   isPreSelected={preSelectedGroupIds.has(group.id)}
                   isDropTarget={dropTargetGroupId === group.id}

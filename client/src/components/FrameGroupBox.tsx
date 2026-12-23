@@ -7,6 +7,7 @@ interface FrameGroupBoxProps {
   group: WebFrameGroup;
   members: WebFrame[];
   isSelected?: boolean;
+  isEntered?: boolean;
   isHovered?: boolean;
   isPreSelected?: boolean;
   isDropTarget?: boolean;
@@ -36,6 +37,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   group,
   members,
   isSelected = false,
+  isEntered = false,
   isHovered: isHoveredProp,
   isPreSelected = false,
   isDropTarget = false,
@@ -136,25 +138,29 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
         height: boxHeight,
         borderColor: isPreSelected || isDropTarget || isReceiving
           ? '#60a5fa'
-          : isSelected
+          : isEntered || isSelected
             ? groupHex
             : isHovered
               ? groupHex
               : `${groupHex}66`,
         backgroundColor: isPreSelected || isDropTarget || isReceiving
           ? 'rgba(96, 165, 250, 0.12)'
-          : isSelected
-            ? `${groupHex}14`
-            : isHovered
-              ? `${groupHex}10`
-              : `${groupHex}08`,
+          : isEntered
+            ? `${groupHex}1c`
+            : isSelected
+              ? `${groupHex}14`
+              : isHovered
+                ? `${groupHex}10`
+                : `${groupHex}08`,
         boxShadow: isPreSelected || isDropTarget
           ? '0 0 0 3px rgba(96, 165, 250, 0.35)'
-          : isSelected
-            ? `0 0 0 2px ${groupHex}55, 0 18px 40px -12px rgba(0,0,0,0.45)`
-            : isHovered
-              ? `0 0 0 2px ${groupHex}33`
-              : undefined,
+          : isEntered
+            ? `0 0 0 3px ${groupHex}73, 0 0 28px 4px ${groupHex}59, inset 0 0 22px 0 ${groupHex}1f`
+            : isSelected
+              ? `0 0 0 2px ${groupHex}55, 0 18px 40px -12px rgba(0,0,0,0.45)`
+              : isHovered
+                ? `0 0 0 2px ${groupHex}33`
+                : undefined,
       }}
       className={`absolute z-0 rounded-2xl border-2 cursor-grab active:cursor-grabbing ${
         isExiting ? 'wc-group-exit' : isReceiving ? 'wc-group-receive' : ''
