@@ -146,7 +146,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
         backgroundColor: isPreSelected || isDropTarget || isReceiving
           ? 'rgba(96, 165, 250, 0.12)'
           : isEntered
-            ? `${groupHex}1c`
+            ? `${groupHex}33`
             : isSelected
               ? `${groupHex}14`
               : isHovered
