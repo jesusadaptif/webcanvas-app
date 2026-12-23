@@ -23,6 +23,8 @@ interface UseProjectSyncOptions {
   latestViewportRef: MutableRefObject<PeerViewport | null>;
   peerViewportsRef: MutableRefObject<Record<string, PeerViewport>>;
   projectUpdatedAtRef: MutableRefObject<string | undefined>;
+  lastLocalMutationRef?: MutableRefObject<number>;
+  inFlightPersistCountRef?: MutableRefObject<number>;
   knownCommentStateRef: MutableRefObject<Map<string, number>>;
   sendWs: (payload: unknown) => void;
   applyFollowViewport: (peerId: string, vp: PeerViewport) => void;
@@ -64,6 +66,8 @@ export function useProjectSync({
   latestViewportRef,
   peerViewportsRef,
   projectUpdatedAtRef,
+  lastLocalMutationRef,
+  inFlightPersistCountRef,
   knownCommentStateRef,
   sendWs,
   applyFollowViewport,
@@ -282,11 +286,17 @@ export function useProjectSync({
             setCursors(nextCursors);
           }
           if (sync.project) {
-            setProject((prev) => {
-              if (!prev) return sync.project!;
-              if (prev.updatedAt === sync.project!.updatedAt) return prev;
-              return sync.project!;
-            });
+            const recentlyMutated =
+              Boolean(lastLocalMutationRef && Date.now() - lastLocalMutationRef.current < 2500);
+            const persistInFlight =
+              Boolean(inFlightPersistCountRef && inFlightPersistCountRef.current > 0);
+            if (!recentlyMutated && !persistInFlight) {
+              setProject((prev) => {
+                if (!prev) return sync.project!;
+                if (prev.updatedAt === sync.project!.updatedAt) return prev;
+                return sync.project!;
+              });
+            }
           }
         })
         .catch(() => {})

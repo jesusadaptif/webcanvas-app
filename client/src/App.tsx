@@ -370,6 +370,10 @@ export default function App() {
   const activePeersCountRef = useRef<number>(1);
   activePeersCountRef.current = presenceCount;
   const projectUpdatedAtRef = useRef<string | undefined>(undefined);
+  const lastLocalMutationRef = useRef<number>(0);
+  const inFlightPersistCountRef = useRef<number>(0);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const debouncedSaveTimerRef = useRef<number | null>(null);
   const knownCommentStateRef = useRef<Map<string, number>>(new Map());
   const knownCommentProjectIdRef = useRef<string | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
@@ -461,41 +465,89 @@ export default function App() {
     }
   };
 
+  const persistViaHttp = useCallback((nextProject: ProjectData) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) return;
+    lastLocalMutationRef.current = Date.now();
+    inFlightPersistCountRef.current += 1;
+    persistQueueRef.current = persistQueueRef.current
+      .then(async () => {
+        const r = await fetch(`/api/projects/${encodeURIComponent(nextProject.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: nextProject.name,
+            frames: nextProject.frames,
+            groups: nextProject.groups || [],
+            comments: nextProject.comments,
+          }),
+        });
+        if (!r.ok) return;
+        const updated = (await r.json()) as ProjectData;
+        if (updated?.updatedAt) {
+          projectUpdatedAtRef.current = updated.updatedAt;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        inFlightPersistCountRef.current = Math.max(0, inFlightPersistCountRef.current - 1);
+        lastLocalMutationRef.current = Date.now();
+      });
+  }, []);
+
   const persistAtomicOp = useCallback(
     (targetId: string, payload: Record<string, unknown>) => {
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) return;
-      fetch(`/api/projects/${encodeURIComponent(targetId)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-        .then(async (r) => {
+      lastLocalMutationRef.current = Date.now();
+      // Coalesce high-frequency frame:update calls during drag into a single trailing PUT snapshot
+      if (payload.op === 'frame:update') {
+        if (debouncedSaveTimerRef.current !== null) {
+          window.clearTimeout(debouncedSaveTimerRef.current);
+        }
+        debouncedSaveTimerRef.current = window.setTimeout(() => {
+          debouncedSaveTimerRef.current = null;
+          const latest = projectRef.current;
+          if (latest && latest.id === targetId) {
+            persistViaHttp(latest);
+          }
+        }, 250);
+        return;
+      }
+      // Serialize structural ops (groups, comments, add/delete) to eliminate Redis lost-update races
+      if (debouncedSaveTimerRef.current !== null) {
+        window.clearTimeout(debouncedSaveTimerRef.current);
+        debouncedSaveTimerRef.current = null;
+      }
+      if (payload.op === 'group:upsert' || payload.op === 'group:delete') {
+        const latest = projectRef.current;
+        if (latest && latest.id === targetId) {
+          persistViaHttp(latest);
+          return;
+        }
+      }
+      inFlightPersistCountRef.current += 1;
+      persistQueueRef.current = persistQueueRef.current
+        .then(async () => {
+          const r = await fetch(`/api/projects/${encodeURIComponent(targetId)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
           if (!r.ok) return;
           const updated = (await r.json()) as ProjectData;
           if (updated?.updatedAt) {
             projectUpdatedAtRef.current = updated.updatedAt;
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlightPersistCountRef.current = Math.max(0, inFlightPersistCountRef.current - 1);
+          lastLocalMutationRef.current = Date.now();
+        });
     },
-    [],
+    [persistViaHttp],
   );
-
-  const persistViaHttp = useCallback((nextProject: ProjectData) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) return;
-    fetch(`/api/projects/${encodeURIComponent(nextProject.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: nextProject.name,
-        frames: nextProject.frames,
-        groups: nextProject.groups || [],
-        comments: nextProject.comments,
-      }),
-    }).catch(() => {});
-  }, []);
 
   const pushUndoSnapshot = useCallback((proj: ProjectData | null) => {
     if (!proj) return;
@@ -707,6 +759,8 @@ export default function App() {
     latestViewportRef,
     peerViewportsRef,
     projectUpdatedAtRef,
+    lastLocalMutationRef,
+    inFlightPersistCountRef,
     knownCommentStateRef,
     sendWs,
     applyFollowViewport,
