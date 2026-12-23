@@ -101,7 +101,47 @@ function pruneGroupsForDeletedFrame(project: ProjectData, frameId: string): void
 }
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
+
+const DEV_THEME_FILE = path.join(DATA_DIR, 'dev-theme.json');
+
+function loadDevTheme() {
+  if (!fs.existsSync(DEV_THEME_FILE)) {
+    return { tokens: {}, overrides: {}, customFonts: [], updatedAt: '' };
+  }
+  try {
+    return JSON.parse(fs.readFileSync(DEV_THEME_FILE, 'utf-8'));
+  } catch {
+    return { tokens: {}, overrides: {}, customFonts: [], updatedAt: '' };
+  }
+}
+
+function saveDevTheme(theme: unknown): void {
+  fs.writeFileSync(DEV_THEME_FILE, JSON.stringify(theme, null, 2), 'utf-8');
+}
+
+app.get('/api/dev-theme', (_req, res) => {
+  res.json(loadDevTheme());
+});
+
+const handleSaveDevTheme = (req: express.Request, res: express.Response) => {
+  const body = req.body as {
+    tokens?: Record<string, string>;
+    overrides?: Record<string, Record<string, string>>;
+    customFonts?: unknown[];
+  };
+  const next = {
+    tokens: body?.tokens && typeof body.tokens === 'object' ? body.tokens : {},
+    overrides: body?.overrides && typeof body.overrides === 'object' ? body.overrides : {},
+    customFonts: Array.isArray(body?.customFonts) ? body.customFonts : [],
+    updatedAt: new Date().toISOString(),
+  };
+  saveDevTheme(next);
+  res.json(next);
+};
+
+app.put('/api/dev-theme', handleSaveDevTheme);
+app.post('/api/dev-theme', handleSaveDevTheme);
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });

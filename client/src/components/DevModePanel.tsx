@@ -354,6 +354,72 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fontInputRef = useRef<HTMLInputElement>(null);
 
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const hydratedRemoteRef = useRef(false);
+  const skipNextRemoteSaveRef = useRef(false);
+
+  // Pull latest global theme from backend when Dev Mode mounts/opens
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/dev-theme')
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return null;
+        return (await r.json()) as {
+          tokens?: Record<string, string>;
+          overrides?: ElementOverrides;
+          customFonts?: CustomFontRecord[];
+          updatedAt?: string;
+        };
+      })
+      .then((remote) => {
+        if (cancelled || !remote) return;
+        hydratedRemoteRef.current = true;
+        if (!remote.updatedAt) return;
+        skipNextRemoteSaveRef.current = true;
+        if (Array.isArray(remote.customFonts)) {
+          setCustomFonts(remote.customFonts);
+        }
+        if (remote.tokens && Object.keys(remote.tokens).length > 0) {
+          setTokens({ ...DEFAULT_TOKENS, ...remote.tokens });
+        }
+        if (remote.overrides && typeof remote.overrides === 'object') {
+          setOverrides(remote.overrides);
+        }
+      })
+      .catch(() => {
+        hydratedRemoteRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  // Persist changes globally to backend (debounced) so every browser & refresh keeps them
+  useEffect(() => {
+    if (!hydratedRemoteRef.current) return;
+    if (skipNextRemoteSaveRef.current) {
+      skipNextRemoteSaveRef.current = false;
+      return;
+    }
+    setSyncStatus('saving');
+    const timer = window.setTimeout(() => {
+      fetch('/api/dev-theme', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokens, overrides, customFonts }),
+      })
+        .then((r) => {
+          setSyncStatus(r.ok ? 'saved' : 'error');
+        })
+        .catch(() => {
+          setSyncStatus('error');
+        });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [tokens, overrides, customFonts]);
+
   // Re-enable element selection every time Dev Mode opens
   useEffect(() => {
     if (open) setInspectMode(true);
@@ -713,6 +779,21 @@ export const DevModePanel: React.FC<DevModePanelProps> = ({ open, onClose }) => 
             <Code2 className="w-3.5 h-3.5" />
             Dev Mode
           </span>
+          {syncStatus === 'saving' && (
+            <span className="text-[10px] text-amber-300 shrink-0">
+              {es ? 'Guardando...' : 'Saving...'}
+            </span>
+          )}
+          {syncStatus === 'saved' && (
+            <span className="text-[10px] text-emerald-400 shrink-0">
+              {es ? 'Guardado global' : 'Saved globally'}
+            </span>
+          )}
+          {syncStatus === 'error' && (
+            <span className="text-[10px] text-red-400 shrink-0">
+              {es ? 'Error al guardar' : 'Save error'}
+            </span>
+          )}
           <span className="text-[11px] text-zinc-400 truncate hidden sm:inline">
             {inspectMode
               ? es
@@ -1524,6 +1605,7 @@ const SelectField: React.FC<{
  * Call once on app startup so persisted Dev Mode fonts, theme & overrides apply immediately.
  */
 export function hydrateDevModeStyles() {
+  // 1. Instant local cache paint (zero flash)
   try {
     const rawFonts = localStorage.getItem(CUSTOM_FONTS_STORAGE_KEY);
     if (rawFonts) applyCustomFontsStyleTag(JSON.parse(rawFonts) as CustomFontRecord[]);
@@ -1537,4 +1619,49 @@ export function hydrateDevModeStyles() {
   } catch {
     // ignore
   }
+
+  // 2. Sync authoritative global Dev Mode theme from server (works across any browser/incognito)
+  fetch('/api/dev-theme')
+    .then(async (r) => {
+      if (!r.ok) return null;
+      const ct = r.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return null;
+      return (await r.json()) as {
+        tokens?: Record<string, string>;
+        overrides?: ElementOverrides;
+        customFonts?: CustomFontRecord[];
+        updatedAt?: string;
+      };
+    })
+    .then((remote) => {
+      if (!remote || !remote.updatedAt) return;
+      if (Array.isArray(remote.customFonts)) {
+        applyCustomFontsStyleTag(remote.customFonts);
+        try {
+          localStorage.setItem(CUSTOM_FONTS_STORAGE_KEY, JSON.stringify(remote.customFonts));
+        } catch {
+          // ignore
+        }
+      }
+      if (remote.tokens && Object.keys(remote.tokens).length > 0) {
+        const merged = { ...DEFAULT_TOKENS, ...remote.tokens };
+        applyTokensToRoot(merged);
+        try {
+          localStorage.setItem(TOKENS_STORAGE_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+      }
+      if (remote.overrides && typeof remote.overrides === 'object') {
+        applyOverridesStyleTag(remote.overrides);
+        try {
+          localStorage.setItem(OVERRIDES_STORAGE_KEY, JSON.stringify(remote.overrides));
+        } catch {
+          // ignore
+        }
+      }
+    })
+    .catch(() => {
+      // Offline/local fallback keeps cached localStorage theme
+    });
 }
