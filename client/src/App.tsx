@@ -2860,6 +2860,11 @@ export default function App() {
                       }
                     : undefined
                 }
+                onDragParentGroup={
+                  parentGroup
+                    ? (ev) => handleGroupHeaderPointerDown(parentGroup, ev)
+                    : undefined
+                }
                 onHoverParentGroup={
                   parentGroup
                     ? (hovered) =>
