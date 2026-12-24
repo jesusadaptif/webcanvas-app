@@ -1167,7 +1167,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 isSelected
                   ? 'border-solid border-blue-400'
                   : allowIndividualHover
-                    ? 'border-dashed border-blue-400/50 hover:border-blue-400/80'
+                    ? 'border-dashed border-blue-400/50 hover:border-blue-400 hover:ring-2 hover:ring-blue-400/70 hover:shadow-[0_0_26px_4px_rgba(96,165,250,0.45)]'
                     : 'border-dashed border-blue-400/50'
               } bg-blue-500/[0.04] shadow-2xl overflow-visible`
             : 'overflow-visible shadow-2xl'
@@ -1179,7 +1179,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               : isSelected && !frame.hasMobile
                 ? 'ring-2 ring-blue-500'
                 : !frame.hasMobile && allowIndividualHover
-                  ? 'ring-1 ring-white/15 hover:ring-2 hover:ring-blue-400/70'
+                  ? 'ring-1 ring-white/15 hover:ring-4 hover:ring-blue-400/90 hover:shadow-[0_0_26px_4px_rgba(96,165,250,0.45)]'
                   : !frame.hasMobile
                     ? 'ring-1 ring-white/15'
                     : ''
