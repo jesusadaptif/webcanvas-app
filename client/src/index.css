@@ -24,6 +24,11 @@
   --wc-accent: #2563eb;
   --wc-accent-hover: #3b82f6;
 
+  /* Cursor tokens (custom Figma-style arrow default + native OS cursors for Hand & Comment) */
+  --wc-cursor-default: url("/cursor-default.png") 3 2, default;
+  --wc-cursor-hand: grab;
+  --wc-cursor-comment: url("/cursor-comment.svg") 2 17, crosshair;
+
   /* Button tokens */
   --wc-btn-pad-x: 12px;
   --wc-btn-pad-y: 6px;
@@ -180,6 +185,39 @@ body,
   font-family: var(--wc-font-family);
   line-height: var(--wc-line-height);
   letter-spacing: var(--wc-letter-spacing);
+  cursor: var(--wc-cursor-default);
+}
+
+/* Global default Figma-style WebCanvas pointer across the entire app */
+*,
+html,
+body,
+#root {
+  cursor: var(--wc-cursor-default) !important;
+}
+
+/* Tool-specific cursors (Hand grab/grabbing & Comment crosshair) */
+[data-tool="hand"],
+[data-tool="hand"] * {
+  cursor: var(--wc-cursor-hand) !important;
+}
+
+[data-tool="hand"]:active,
+[data-tool="hand"] *:active {
+  cursor: grabbing !important;
+}
+
+[data-tool="comment"],
+[data-tool="comment"] * {
+  cursor: var(--wc-cursor-comment) !important;
+}
+
+input[type="text"],
+input[type="url"],
+input[type="search"],
+input[type="number"],
+textarea {
+  cursor: text !important;
 }
 
 /* Figma-style pixel grid driven by theme token --wc-grid-line */

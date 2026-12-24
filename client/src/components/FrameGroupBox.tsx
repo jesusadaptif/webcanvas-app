@@ -162,7 +162,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
                 ? `0 0 0 2px ${groupHex}33`
                 : undefined,
       }}
-      className={`absolute z-0 rounded-2xl border-2 cursor-pointer active:cursor-grabbing ${
+      className={`absolute z-0 rounded-2xl border-2 ${
         isExiting ? 'wc-group-exit' : isReceiving ? 'wc-group-receive' : ''
       } ${
         isDraggingGroup
@@ -178,7 +178,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
     >
       <div
         style={{ borderBottomColor: `${groupHex}44` }}
-        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b bg-[#252525]/90 rounded-t-2xl cursor-pointer active:cursor-grabbing"
+        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b bg-[#252525]/90 rounded-t-2xl"
       >
         <div
           className="flex items-center gap-2 min-w-0"

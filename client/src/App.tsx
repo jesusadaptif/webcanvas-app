@@ -2612,6 +2612,7 @@ export default function App() {
 
   return (
     <div
+      data-tool={effectiveTool}
       style={
         devModeOpen
           ? { paddingTop: DEV_TOPBAR_HEIGHT, paddingRight: DEV_PANEL_WIDTH }
@@ -3089,7 +3090,18 @@ export default function App() {
               active={effectiveTool === 'select'}
               onClick={() => selectTool('select')}
               label={t.toolSelect}
-              icon={<MousePointer className="w-4 h-4" />}
+              icon={
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4.5 3.2L19.2 11.1L12.1 12.8L9.6 19.8L4.5 3.2Z" />
+                </svg>
+              }
               light={canvasTheme === 'light'}
             />
             <ToolButton
