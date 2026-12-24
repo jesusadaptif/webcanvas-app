@@ -352,9 +352,55 @@ export default function App() {
     height: number;
   } | null>(null);
 
-  // Canvas viewport state
-  const [pan, setPan] = useState({ x: 40, y: 40 });
-  const [zoom, setZoom] = useState(0.75);
+  // Canvas viewport state (persisted per project across reloads)
+  const readSavedCamera = (pid: string): { pan: { x: number; y: number }; zoom: number } | null => {
+    try {
+      const raw = localStorage.getItem(`webcanvas_camera_${pid}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { pan?: { x?: number; y?: number }; zoom?: number };
+      const x = parsed?.pan?.x;
+      const y = parsed?.pan?.y;
+      const z = parsed?.zoom;
+      if (
+        typeof x === 'number' &&
+        Number.isFinite(x) &&
+        typeof y === 'number' &&
+        Number.isFinite(y) &&
+        typeof z === 'number' &&
+        Number.isFinite(z)
+      ) {
+        return { pan: { x, y }, zoom: Math.min(2.5, Math.max(0.15, z)) };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+  const initialCam = useMemo(() => readSavedCamera(projectId), []);
+  const [pan, setPan] = useState(initialCam?.pan || { x: 40, y: 40 });
+  const [zoom, setZoom] = useState(initialCam?.zoom ?? 0.75);
+  const cameraLoadedPidRef = useRef(projectId);
+
+  useEffect(() => {
+    if (cameraLoadedPidRef.current !== projectId) {
+      cameraLoadedPidRef.current = projectId;
+      const saved = readSavedCamera(projectId);
+      setPan(saved?.pan || { x: 40, y: 40 });
+      setZoom(saved?.zoom ?? 0.75);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          `webcanvas_camera_${projectId}`,
+          JSON.stringify({ pan, zoom }),
+        );
+      } catch {
+        // ignore
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [projectId, pan, zoom]);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
