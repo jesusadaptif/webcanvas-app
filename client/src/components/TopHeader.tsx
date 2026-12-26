@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { getAuthorInitials, type CommentThread } from '../types';
 import { useI18n } from '../i18n';
+import { ShareMenu } from './ShareMenu';
 
 interface TopHeaderProps {
   projectId: string;
@@ -195,7 +196,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 if (trimmed) onCommitProjectName(trimmed);
               }}
               title={`${lang === 'en' ? 'Project ID' : 'ID del proyecto'}: ${projectId}`}
-              className="w-32 sm:w-44 bg-transparent hover:bg-white/5 focus:bg-black/40 border border-transparent focus:border-blue-500 rounded px-2 py-1 text-xs font-semibold text-white focus:outline-none shrink-0"
+              className="w-32 sm:w-44 bg-white/5 hover:bg-white/10 focus:bg-black/40 border border-white/10 focus:border-blue-500 rounded px-2 py-1 text-xs font-semibold text-white focus:outline-none shrink-0 transition-colors"
             />
           </div>
 
@@ -241,7 +242,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             </button>
 
             {showNotifications && (
-              <div className="absolute right-0 top-9 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
+              <div className="wc-popover-in absolute right-0 top-9 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
                 <div className="flex items-center justify-between px-2 py-1.5 border-b border-white/10 mb-1 gap-2">
                   <span className="text-xs font-semibold text-white">
                     {lang === 'en' ? 'Mentions' : 'Menciones'} ({mentionNotifications.length})
@@ -374,7 +375,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             </button>
 
             {showPeersDropdown && (
-              <div className="absolute right-0 top-9 w-60 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
+              <div className="wc-popover-in absolute right-0 top-9 w-60 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-2 z-50">
                 <div className="px-2 py-1 text-[11px] font-semibold text-zinc-400 border-b border-white/10 mb-1">
                   {lang === 'en' ? 'Online now' : 'Conectados ahora'} ({presenceCount})
                 </div>
@@ -425,23 +426,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           </div>
 
           {/* Share */}
-          <button
-            type="button"
-            onClick={onCopyShareLink}
-            className="wc-btn-secondary whitespace-nowrap shrink-0"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>{t.copied}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.share}</span>
-              </>
-            )}
-          </button>
+          <ShareMenu
+            projectName={projectName}
+            copied={copiedLink}
+            onCopyLink={onCopyShareLink}
+            buttonClassName="wc-btn-secondary whitespace-nowrap shrink-0"
+            align="right"
+          />
 
           {/* Utility controls (Zoom moved to bottom floating toolbar) */}
           <div className="flex items-center gap-0.5 bg-black/30 border border-white/10 rounded-lg px-1 py-0.5 text-xs shrink-0 whitespace-nowrap">

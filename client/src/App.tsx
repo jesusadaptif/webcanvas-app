@@ -125,7 +125,7 @@ function getOrCreateIdentity(): {
 }
 
 export default function App() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [projectId, setProjectId] = useState<string>(() => {
     const id = getProjectIdFromUrl();
     if (window.location.pathname === '/') {
@@ -150,6 +150,7 @@ export default function App() {
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [devModeOpen, setDevModeOpen] = useState(false);
+  const [isDraggingImageFile, setIsDraggingImageFile] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -159,7 +160,7 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+  return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const [project, setProject] = useState<ProjectData | null>(null);
@@ -399,7 +400,7 @@ export default function App() {
         // ignore
       }
     }, 150);
-    return () => window.clearTimeout(timer);
+  return () => window.clearTimeout(timer);
   }, [projectId, pan, zoom]);
 
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -467,7 +468,7 @@ export default function App() {
     updateSize();
     const ro = new ResizeObserver(updateSize);
     ro.observe(el);
-    return () => ro.disconnect();
+  return () => ro.disconnect();
   }, []);
 
   const sendWs = useCallback((payload: unknown) => {
@@ -947,7 +948,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    return () => {
+  return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
@@ -984,7 +985,7 @@ export default function App() {
       }
     };
     window.addEventListener('wheel', onGlobalWheel, { passive: false });
-    return () => window.removeEventListener('wheel', onGlobalWheel);
+  return () => window.removeEventListener('wheel', onGlobalWheel);
   }, [zoomAtPoint]);
 
   // Wheel pan (Ctrl+wheel zoom is handled by the non-passive global listener above)
@@ -1259,7 +1260,7 @@ export default function App() {
     w: f.width + (f.hasMobile ? (f.mobileWidth || 390) + 120 : 0),
     h:
       Math.max(f.height, f.hasMobile ? f.mobileHeight || 844 : 0) +
-      (f.hasMobile ? 162 : f.width < 680 ? 79 : 45),
+      (f.url === 'image://local' ? 0 : f.hasMobile ? 162 : f.width < 680 ? 79 : 45),
   }), []);
 
   const GROUP_PAD_X = 40;
@@ -1321,7 +1322,7 @@ export default function App() {
         const members = proj.frames.filter((f) => g.frameIds.includes(f.id));
         if (members.length < 2) return false;
         const gb = getGroupBounds(members, proximity);
-        return (
+  return (
           Math.min(dRight, gb.maxX) - Math.max(dLeft, gb.minX) > 0 &&
           Math.min(dBottom, gb.maxY) - Math.max(dTop, gb.minY) > 0
         );
@@ -2370,7 +2371,7 @@ export default function App() {
     const targetFrame = project.frames.find((f) => {
       const spanW = f.hasMobile ? f.width + (f.mobileWidth || 390) + 24 : f.width;
       const spanH = f.hasMobile ? Math.max(f.height, f.mobileHeight || 844) + 12 : f.height;
-      return (
+  return (
         centerX >= f.x &&
         centerX <= f.x + spanW &&
         centerY >= f.y &&
@@ -2656,6 +2657,111 @@ export default function App() {
     return Array.from(names).sort();
   }, [userName, cursors, project?.comments]);
 
+  const addImageBlobToCanvas = useCallback(
+    (blob: Blob, rawTitle: string, worldX?: number, worldY?: number) => {
+      const proj = projectRef.current;
+      if (!proj) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const src = String(reader.result || '');
+        if (!src) return;
+        const img = new Image();
+        img.onload = () => {
+          const natW = Math.max(1, img.naturalWidth);
+          const natH = Math.max(1, img.naturalHeight);
+          // Compress/cap very large images so persistence (Redis / JSON) stays fast
+          const maxDataW = 1600;
+          let finalDataUrl = src;
+          if (natW > maxDataW || blob.size > 900 * 1024) {
+            const ratio = Math.min(1, maxDataW / natW);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(natW * ratio);
+            canvas.height = Math.round(natH * ratio);
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              finalDataUrl = canvas.toDataURL('image/webp', 0.86);
+            }
+          }
+          const displayScale = Math.min(1, 960 / natW);
+          const frameW = Math.max(180, Math.round(natW * displayScale));
+          const frameH = Math.max(120, Math.round(natH * displayScale));
+          const rect = canvasRef.current?.getBoundingClientRect();
+          const cx =
+            typeof worldX === 'number'
+              ? worldX
+              : rect
+                ? (rect.width / 2 - pan.x) / zoom
+                : 300;
+          const cy =
+            typeof worldY === 'number'
+              ? worldY
+              : rect
+                ? (rect.height / 2 - pan.y) / zoom
+                : 200;
+          const title = rawTitle.replace(/\.[a-z0-9]+$/i, '').trim() || (lang === 'en' ? 'Image' : 'Imagen');
+          const newFrame: WebFrame = {
+            id: `frame-${Math.random().toString(36).slice(2, 8)}`,
+            title,
+            url: 'image://local',
+            screenshotUrl: finalDataUrl,
+            x: Math.round(cx - frameW / 2),
+            y: Math.round(cy - frameH / 2),
+            width: frameW,
+            height: frameH,
+            preset: 'custom',
+            useProxy: false,
+          };
+          const current = projectRef.current;
+          if (!current) return;
+          pushUndoSnapshot(current);
+          const nextProj = { ...current, frames: [...current.frames, newFrame] };
+          projectRef.current = nextProj;
+          setProject(nextProj);
+          sendWs({ type: 'frame:add', frame: newFrame });
+          persistAtomicOp(current.id, { op: 'frame:add', frame: newFrame });
+          setSelectedFrameIds([newFrame.id]);
+          showActionToast(
+            lang === 'en' ? `Added image "${title}"` : `Imagen "${title}" agregada`,
+            'info',
+          );
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(blob);
+    },
+    [pan.x, pan.y, zoom, lang, pushUndoSnapshot, sendWs, persistAtomicOp, showActionToast],
+  );
+
+  // Paste images directly onto the canvas with Ctrl+V / Cmd+V
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            addImageBlobToCanvas(blob, lang === 'en' ? 'Pasted image' : 'Imagen pegada');
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addImageBlobToCanvas, lang]);
+
   return (
     <div
       data-tool={effectiveTool}
@@ -2664,7 +2770,7 @@ export default function App() {
           ? { paddingTop: DEV_TOPBAR_HEIGHT, paddingRight: DEV_PANEL_WIDTH }
           : undefined
       }
-      className={`flex flex-col w-screen h-screen bg-[#1e1e1e] text-white overflow-hidden transition-[padding] duration-200 ease-out ${
+      className={`flex flex-col w-screen h-screen bg-[var(--wc-canvas-bg)] text-[var(--wc-text-primary)] overflow-hidden transition-[padding,background-color,color] duration-200 ease-out ${
         canvasTheme === 'light' ? 'theme-light' : 'theme-dark'
       }`}
     >
@@ -2731,6 +2837,11 @@ export default function App() {
         onToggleDevMode={() => setDevModeOpen((v) => !v)}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
         onToggleCanvasTheme={() => {
+          const root = document.documentElement;
+          root.classList.add('theme-transitioning');
+          window.setTimeout(() => {
+            root.classList.remove('theme-transitioning');
+          }, 360);
           setCanvasTheme((prev) => {
             const next = prev === 'dark' ? 'light' : 'dark';
             try {
@@ -2790,6 +2901,32 @@ export default function App() {
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
+          onDragOver={(e) => {
+            if (Array.from(e.dataTransfer.types).includes('Files')) {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              if (!isDraggingImageFile) setIsDraggingImageFile(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
+              setIsDraggingImageFile(false);
+            }
+          }}
+          onDrop={(e) => {
+            const files = Array.from(e.dataTransfer.files || []).filter((f) =>
+              f.type.startsWith('image/'),
+            );
+            setIsDraggingImageFile(false);
+            if (files.length === 0) return;
+            e.preventDefault();
+            const rect = canvasRef.current?.getBoundingClientRect();
+            const baseWorldX = rect ? (e.clientX - rect.left - pan.x) / zoom : 300;
+            const baseWorldY = rect ? (e.clientY - rect.top - pan.y) / zoom : 200;
+            files.forEach((file, idx) => {
+              addImageBlobToCanvas(file, file.name, baseWorldX + idx * 48, baseWorldY + idx * 48);
+            });
+          }}
           className={`flex-1 relative overflow-hidden ${
             zoom >= 1.75 ? 'canvas-pixel-grid' : ''
           } ${
@@ -2806,6 +2943,15 @@ export default function App() {
           }}
         >
           {/* Transformed World Layer */}
+          {isDraggingImageFile && (
+            <div className="pointer-events-none absolute inset-3 z-50 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-500/10 backdrop-blur-[2px] flex items-center justify-center">
+              <span className="px-4 py-2 rounded-full bg-blue-600 text-white text-sm font-semibold shadow-2xl">
+                {lang === 'en'
+                  ? 'Drop image to add to canvas'
+                  : 'Suelta la imagen para agregarla al canvas'}
+              </span>
+            </div>
+          )}
           <div
             className={`origin-top-left absolute top-0 left-0 ${
               smoothCamera ? 'transition-transform duration-300 ease-out' : ''
@@ -2824,7 +2970,7 @@ export default function App() {
               );
               const openCount = memberComments.filter((c) => !c.resolved).length;
               const resolvedCount = memberComments.filter((c) => c.resolved).length;
-              return (
+  return (
                 <FrameGroupBox
                   key={group.id}
                   group={group}
@@ -2885,15 +3031,19 @@ export default function App() {
                   width: snapPreviewBox.width,
                   height: snapPreviewBox.height,
                 }}
-                className="absolute z-10 pointer-events-none rounded-2xl border-2 border-dashed border-blue-400 bg-blue-500/15 shadow-[0_0_0_4px_rgba(96,165,250,0.22)] transition-[left,top,width,height] duration-150 ease-out"
-              />
+                className="absolute z-10 pointer-events-none rounded-2xl border-2 border-dashed border-blue-400 bg-blue-500/15 shadow-[0_0_0_4px_rgba(96,165,250,0.22)] transition-[left,top,width,height] duration-150 ease-out flex items-center justify-center"
+              >
+                <span className="px-3.5 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold shadow-lg tracking-wide">
+                  {lang === 'en' ? 'Drop to group' : 'Soltar para agrupar'}
+                </span>
+              </div>
             )}
 
             {project?.frames.map((frame) => {
               const parentGroup = (project.groups || []).find((g) =>
                 g.frameIds.includes(frame.id),
               );
-              return (
+  return (
               <WebFrameCard
                 key={frame.id}
                 frame={frame}
@@ -3078,7 +3228,7 @@ export default function App() {
           {followingPeerId && (() => {
             const followed = activePeers.find((p) => p.clientId === followingPeerId);
             if (!followed) return null;
-            return (
+  return (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 style={{ borderColor: followed.color }}

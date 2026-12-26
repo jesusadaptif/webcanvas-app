@@ -4,7 +4,7 @@
   color-scheme: dark;
 
   /* Typography tokens */
-  --wc-font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --wc-font-family: "Roboto", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --wc-title-size: 12px;
   --wc-section-title-size: 11px;
   --wc-body-size: 12px;
@@ -49,6 +49,7 @@
 }
 
 .theme-dark {
+  color-scheme: dark;
   --wc-canvas-bg: #1e1e1e;
   --wc-grid-line: rgba(255, 255, 255, 0.055);
   --wc-surface-panel: #252525;
@@ -56,16 +57,172 @@
   --wc-border-subtle: rgba(255, 255, 255, 0.1);
   --wc-text-primary: #f4f4f5;
   --wc-text-secondary: #a1a1aa;
+  --wc-scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --wc-scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
 }
 
 .theme-light {
-  --wc-canvas-bg: #e5e7eb;
+  color-scheme: light;
+  --wc-canvas-bg: #f0f2f5;
   --wc-grid-line: rgba(15, 23, 42, 0.075);
-  --wc-surface-panel: #252525;
-  --wc-surface-frame: #18181b;
-  --wc-border-subtle: rgba(255, 255, 255, 0.1);
-  --wc-text-primary: #f4f4f5;
-  --wc-text-secondary: #a1a1aa;
+  --wc-surface-panel: #ffffff;
+  --wc-surface-frame: #f8fafc;
+  --wc-border-subtle: rgba(15, 23, 42, 0.12);
+  --wc-text-primary: #0f172a;
+  --wc-text-secondary: #475569;
+  --wc-scrollbar-thumb: rgba(15, 23, 42, 0.22);
+  --wc-scrollbar-thumb-hover: rgba(15, 23, 42, 0.38);
+  background-color: var(--wc-canvas-bg) !important;
+  color: var(--wc-text-primary) !important;
+}
+
+/* Comprehensive Light Mode surface, border, and typography overrides */
+.theme-light .wc-btn-secondary {
+  background-color: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #1e293b;
+}
+
+.theme-light .wc-btn-secondary:hover:not(:disabled) {
+  background-color: rgba(15, 23, 42, 0.1);
+  color: #0f172a;
+}
+
+.theme-light .wc-btn-icon {
+  color: #475569;
+}
+
+.theme-light .wc-btn-icon:hover {
+  background-color: rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+/* Dark structural panels -> clean elevated white surfaces in Light Mode */
+.theme-light header,
+.theme-light [class*="bg-[#252525]"],
+.theme-light [class*="bg-[#2c2c2c]"],
+.theme-light [class*="bg-[#1c1c1f]"],
+.theme-light [class*="bg-[#1f1f24]"],
+.theme-light [class*="bg-[#1a1a1f]"],
+.theme-light [class*="bg-[#1b1b1f]"],
+.theme-light [class*="bg-[#202026]"],
+.theme-light [class*="bg-[#232329]"],
+.theme-light [class*="bg-[#141418]"],
+.theme-light [class*="bg-zinc-900"],
+.theme-light [class*="bg-zinc-800"] {
+  background-color: #ffffff !important;
+  color: #0f172a;
+}
+
+.theme-light [class*="bg-[#18181b]"] {
+  background-color: #f8fafc !important;
+}
+
+.theme-light [class*="bg-[#242428]"],
+.theme-light [class*="hover:bg-[#242428]"]:hover,
+.theme-light [class*="hover:bg-white/10"]:hover,
+.theme-light [class*="hover:bg-white/15"]:hover,
+.theme-light [class*="hover:bg-white/5"]:hover,
+.theme-light [class*="hover:bg-white/[0.06]"]:hover,
+.theme-light [class*="hover:bg-white/[0.08]"]:hover {
+  background-color: rgba(15, 23, 42, 0.07) !important;
+}
+
+.theme-light [class*="bg-black/20"],
+.theme-light [class*="bg-black/25"],
+.theme-light [class*="bg-black/30"],
+.theme-light [class*="bg-black/40"],
+.theme-light [class*="bg-white/5"],
+.theme-light [class*="bg-white/[0.02]"],
+.theme-light [class*="bg-white/[0.04]"],
+.theme-light [class*="bg-white/[0.05]"],
+.theme-light [class*="bg-white/[0.06]"],
+.theme-light [class*="bg-white/10"] {
+  background-color: rgba(15, 23, 42, 0.055) !important;
+}
+
+/* Borders & dividers */
+.theme-light [class*="border-white/10"],
+.theme-light [class*="border-white/15"],
+.theme-light [class*="border-white/20"],
+.theme-light [class*="border-white/25"],
+.theme-light [class*="border-white/[0.06]"],
+.theme-light [class*="border-white/[0.08]"],
+.theme-light [class*="ring-white/15"] {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  --tw-ring-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+.theme-light [class*="bg-white/10"].w-px,
+.theme-light [class*="bg-white/10"].h-px {
+  background-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+/* Typography polarity (protect colored pills/buttons/avatars that rely on white text) */
+.theme-light [class*="text-zinc-200"],
+.theme-light [class*="text-zinc-300"] {
+  color: #1e293b !important;
+}
+
+.theme-light [class*="text-zinc-400"],
+.theme-light [class*="text-zinc-500"] {
+  color: #64748b !important;
+}
+
+.theme-light .text-white:not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="bg-red-"]):not([class*="bg-fuchsia-"]):not([class*="bg-amber-"]):not([style*="background-color"]):not(.wc-btn-primary) {
+  color: #0f172a !important;
+}
+
+.theme-light header .wc-btn-primary,
+.theme-light header .wc-btn-primary *,
+.theme-light [class*="bg-blue-600"],
+.theme-light [class*="bg-blue-600"] *,
+.theme-light [class*="bg-blue-500"].text-white,
+.theme-light [class*="bg-fuchsia-600"],
+.theme-light [class*="bg-emerald-600"] {
+  color: #ffffff !important;
+}
+
+.theme-light input,
+.theme-light textarea,
+.theme-light select {
+  color: #0f172a !important;
+}
+
+.theme-light input::placeholder,
+.theme-light textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+.theme-light select option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+/* Crisp layered elevation shadows on floating panels in Light Mode */
+.theme-light header {
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.08), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+}
+
+.theme-light [class*="shadow-2xl"] {
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 12px 32px -8px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* Smooth crossfade animation triggered temporarily when toggling Dark <-> Light */
+.theme-transitioning,
+.theme-transitioning *,
+.theme-transitioning *::before,
+.theme-transitioning *::after {
+  transition:
+    background-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    fill 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 320ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 .wc-panel-title {
@@ -175,6 +332,16 @@
 
 html,
 body,
+#root,
+button,
+input,
+select,
+textarea {
+  font-family: var(--wc-font-family);
+}
+
+html,
+body,
 #root {
   width: 100%;
   height: 100%;
@@ -267,4 +434,21 @@ textarea {
   animation: wc-group-exit 280ms cubic-bezier(0.4, 0, 1, 1) forwards;
   transform-origin: center center;
   pointer-events: none;
+}
+
+/* Crisp micro-animation for dropdown popovers and menus */
+@keyframes wc-popover-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wc-popover-in {
+  animation: wc-popover-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top right;
 }

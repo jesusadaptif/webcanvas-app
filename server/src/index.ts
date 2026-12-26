@@ -418,10 +418,12 @@ app.get('/api/proxy', async (req, res) => {
       let html = await upstream.text();
       const baseHref = upstream.url || parsedUrl.toString();
       const baseTag = `<base href="${baseHref.replace(/"/g, '&quot;')}" target="_self">`;
+      const darkScrollStyle = `<style id="wc-dark-scroll">html{color-scheme:dark;}*::-webkit-scrollbar{width:10px;height:10px;}*::-webkit-scrollbar-track{background:#18181b;}*::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.26);border-radius:9999px;border:2px solid #18181b;}*::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,0.42);}*{scrollbar-color:rgba(255,255,255,0.26) #18181b;scrollbar-width:thin;}</style>`;
+      const injected = `${baseTag}\n${darkScrollStyle}`;
       if (/<head[^>]*>/i.test(html)) {
-        html = html.replace(/<head[^>]*>/i, (match) => `${match}\n${baseTag}`);
+        html = html.replace(/<head[^>]*>/i, (match) => `${match}\n${injected}`);
       } else {
-        html = `${baseTag}\n${html}`;
+        html = `${injected}\n${html}`;
       }
       res.send(html);
       return;

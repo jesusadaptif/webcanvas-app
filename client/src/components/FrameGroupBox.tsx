@@ -199,7 +199,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
                 <Layers className="w-3.5 h-3.5 shrink-0" style={{ color: groupHex }} />
               </button>
               {showColorPicker && (
-                <div className="absolute left-0 top-full mt-1.5 z-40 flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-[#1f1f24] border border-white/15 shadow-2xl">
+                <div className="wc-popover-in absolute left-0 top-full mt-1.5 z-40 flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-[#1f1f24] border border-white/15 shadow-2xl">
                   {GROUP_COLORS.map((c) => (
                     <button
                       key={c.id}

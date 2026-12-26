@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { CommentThread, WebFrame } from '../types';
 import { useI18n } from '../i18n';
+import { ShareMenu } from './ShareMenu';
 
 interface CommentSidebarProps {
   comments: CommentThread[];
@@ -110,14 +111,12 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
           <PanelRightClose className="w-4 h-4" />
         </button>
         {onShare && (
-          <button
-            type="button"
-            onClick={onShare}
-            className="wc-btn-primary text-xs py-1 px-3"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>{copiedShare ? t.copied : t.share}</span>
-          </button>
+          <ShareMenu
+            copied={copiedShare}
+            onCopyLink={onShare}
+            buttonClassName="wc-btn-primary text-xs py-1 px-3"
+            align="right"
+          />
         )}
       </div>
 

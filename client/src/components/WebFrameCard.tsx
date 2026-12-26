@@ -785,22 +785,35 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     window.addEventListener('pointerup', onUp);
   };
 
+  const isImageFrame = frame.url === 'image://local';
   const handleResizePointerDown = (e: React.PointerEvent) => {
     e.stopPropagation();
     const startX = e.clientX;
     const startY = e.clientY;
     const origW = frame.width;
     const origH = frame.height;
+    const aspect = origH > 0 ? origW / origH : 1;
 
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) / zoom;
       const dy = (ev.clientY - startY) / zoom;
-      onUpdateFrame({
-        ...frame,
-        preset: 'custom',
-        width: Math.max(320, Math.round(origW + dx)),
-        height: Math.max(240, Math.round(origH + dy)),
-      });
+      if (isImageFrame && !ev.shiftKey) {
+        const nextW = Math.max(80, Math.round(origW + dx));
+        const nextH = Math.max(60, Math.round(nextW / aspect));
+        onUpdateFrame({
+          ...frame,
+          preset: 'custom',
+          width: nextW,
+          height: nextH,
+        });
+      } else {
+        onUpdateFrame({
+          ...frame,
+          preset: 'custom',
+          width: Math.max(isImageFrame ? 80 : 320, Math.round(origW + dx)),
+          height: Math.max(isImageFrame ? 60 : 240, Math.round(origH + dy)),
+        });
+      }
     };
 
     const onUp = () => {
@@ -1243,7 +1256,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           gap: frame.hasMobile ? containerPad : 0,
         }}
       >
-        {/* Main / Desktop Top Bar (flush to viewport below) */}
+        {/* Main / Desktop Top Bar (flush to viewport below; hidden for pure image frames) */}
+        {!isImageFrame && (
         <div
           onPointerDown={handleHeaderPointerDown}
           style={{ width: frame.width }}
@@ -1466,6 +1480,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             </button>
           </div>
         </div>
+        )}
 
         {/* Independent Mobile Top Bar (same style & control order as Main bar) */}
         {frame.hasMobile && (
@@ -1628,7 +1643,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         className={`relative overflow-visible transition-[width,height] duration-300 ease-out ${
           frame.hasMobile
             ? 'bg-transparent px-[40px] pb-[40px] pt-0'
-            : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
+            : isImageFrame
+              ? 'rounded-2xl bg-transparent'
+              : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
         }`}
         style={{
           width: totalWidth,
@@ -1641,10 +1658,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         >
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
-            className={`relative bg-[#18181b] overflow-hidden shrink-0 transition-[width,height] duration-300 ease-out ${
+            className={`relative overflow-hidden shrink-0 transition-[width,height] duration-300 ease-out ${
               frame.hasMobile
-                ? 'rounded-t-none rounded-b-xl border-x border-b border-white/10'
-                : 'rounded-t-none rounded-b-2xl'
+                ? 'rounded-t-none rounded-b-xl border-x border-b border-white/10 bg-[#18181b]'
+                : isImageFrame
+                  ? 'rounded-2xl bg-transparent'
+                  : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
             }`}
             style={{ width: frame.width, height: frame.height }}
           >
@@ -2142,7 +2161,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           <div
             onPointerDown={handleResizePointerDown}
             title={t.resizeTooltip}
-            className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-white border-2 border-blue-500 cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity z-20"
+            className={`absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-white border-2 border-blue-500 transition-opacity z-20 ${
+              isSelected || isImageFrame
+                ? 'opacity-0 group-hover:opacity-100'
+                : 'opacity-0 group-hover:opacity-100'
+            }`}
+            style={{ cursor: 'nwse-resize' }}
           />
         )}
       </div>

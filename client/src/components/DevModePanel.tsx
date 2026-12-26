@@ -34,6 +34,7 @@ export interface CustomFontRecord {
 }
 
 const FONT_OPTIONS = [
+  { label: 'Roboto', value: '"Roboto", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', google: 'Roboto:wght@400;500;700' },
   { label: 'Inter', value: 'Inter, ui-sans-serif, system-ui, sans-serif', google: 'Inter:wght@400;500;600;700' },
   { label: 'Plus Jakarta Sans', value: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif', google: 'Plus+Jakarta+Sans:wght@400;500;600;700' },
   { label: 'DM Sans', value: '"DM Sans", ui-sans-serif, system-ui, sans-serif', google: 'DM+Sans:wght@400;500;600;700' },
