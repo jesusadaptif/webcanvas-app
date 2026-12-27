@@ -188,6 +188,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
   const iframeInteractive = isSelected && !isDraggingFrame && tool !== 'hand' && (!isInGroup || isParentGroupSelected);
   const allowIndividualHover = !isInGroup || isParentGroupSelected;
   const [history, setHistory] = useState<string[]>([frame.url]);
@@ -788,37 +789,50 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const isImageFrame = frame.url === 'image://local';
   const handleResizePointerDown = (e: React.PointerEvent) => {
     e.stopPropagation();
+    e.preventDefault();
     const startX = e.clientX;
     const startY = e.clientY;
     const origW = frame.width;
     const origH = frame.height;
     const aspect = origH > 0 ? origW / origH : 1;
+    let rafId: number | null = null;
+    let latestW = origW;
+    let latestH = origH;
+    setIsResizing(true);
+
+    const flushResize = () => {
+      rafId = null;
+      onUpdateFrame({
+        ...frame,
+        preset: 'custom',
+        width: latestW,
+        height: latestH,
+      });
+    };
 
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) / zoom;
       const dy = (ev.clientY - startY) / zoom;
       if (isImageFrame && !ev.shiftKey) {
-        const nextW = Math.max(80, Math.round(origW + dx));
-        const nextH = Math.max(60, Math.round(nextW / aspect));
-        onUpdateFrame({
-          ...frame,
-          preset: 'custom',
-          width: nextW,
-          height: nextH,
-        });
+        latestW = Math.max(80, Math.round(origW + dx));
+        latestH = Math.max(60, Math.round(latestW / aspect));
       } else {
-        onUpdateFrame({
-          ...frame,
-          preset: 'custom',
-          width: Math.max(isImageFrame ? 80 : 320, Math.round(origW + dx)),
-          height: Math.max(isImageFrame ? 60 : 240, Math.round(origH + dy)),
-        });
+        latestW = Math.max(isImageFrame ? 80 : 320, Math.round(origW + dx));
+        latestH = Math.max(isImageFrame ? 60 : 240, Math.round(origH + dy));
+      }
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flushResize);
       }
     };
 
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        flushResize();
+      }
+      setIsResizing(false);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -1177,7 +1191,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         className={`relative rounded-2xl transition-[box-shadow,border-color] duration-150 ${
           frame.hasMobile
             ? `border-2 ${
-                isSelected
+                isSelected || isResizing
                   ? 'border-solid border-blue-400 shadow-[0_0_28px_5px_rgba(59,130,246,0.52)]'
                   : allowIndividualHover
                     ? 'border-dashed border-blue-400/50 hover:border-solid hover:border-blue-400 hover:ring-2 hover:ring-blue-400/80'
@@ -1189,7 +1203,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             ? 'ring-2 ring-amber-400 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
             : isPreSelected || isDropTarget
               ? 'ring-2 ring-blue-400 shadow-[0_0_0_4px_rgba(96,165,250,0.28)]'
-              : isSelected && !frame.hasMobile
+              : (isSelected || isResizing) && !frame.hasMobile
                 ? 'ring-2 ring-blue-400 shadow-[0_0_28px_5px_rgba(59,130,246,0.52)]'
                 : !frame.hasMobile && allowIndividualHover
                   ? 'ring-1 ring-white/15 hover:ring-4 hover:ring-blue-400/90'
@@ -1640,7 +1654,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         onPointerLeave={() => {
           if (wheelPassThrough) setWheelPassThrough(false);
         }}
-        className={`relative overflow-visible transition-[width,height] duration-300 ease-out ${
+        className={`relative overflow-visible ${
+          isResizing ? '' : 'transition-[width,height] duration-300 ease-out'
+        } ${
           frame.hasMobile
             ? 'bg-transparent px-[40px] pb-[40px] pt-0'
             : isImageFrame
@@ -1658,7 +1674,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         >
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
-            className={`relative overflow-hidden shrink-0 transition-[width,height] duration-300 ease-out ${
+            className={`relative overflow-hidden shrink-0 ${
+              isResizing ? '' : 'transition-[width,height] duration-300 ease-out'
+            } ${
               frame.hasMobile
                 ? 'rounded-t-none rounded-b-xl border-x border-b border-white/10 bg-[#18181b]'
                 : isImageFrame
@@ -2161,8 +2179,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           <div
             onPointerDown={handleResizePointerDown}
             title={t.resizeTooltip}
-            className={`absolute -right-[15px] -bottom-[15px] w-[36px] h-[36px] transition-opacity duration-150 z-20 ${
-              isSelected
+            className={`group/resize absolute -right-[15px] -bottom-[15px] w-[36px] h-[36px] transition-opacity duration-150 z-20 ${
+              isSelected || isResizing
                 ? 'opacity-100'
                 : 'opacity-0 group-hover:opacity-100'
             }`}
@@ -2176,8 +2194,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               <path
                 d="M 5 34 A 29 29 0 0 0 34 5"
                 stroke="#f4f4f5"
-                strokeWidth="3.5"
                 strokeLinecap="round"
+                className={`${
+                  isResizing ? 'stroke-[5.5]' : 'stroke-[3.5] group-active/resize:stroke-[5.5]'
+                } transition-[stroke-width] duration-100`}
               />
             </svg>
           </div>
