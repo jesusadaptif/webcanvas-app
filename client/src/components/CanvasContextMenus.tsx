@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers } from 'lucide-react';
+import { Layers, Link2 } from 'lucide-react';
 import { PageContextMenu } from './PageContextMenu';
 import { ProjectPickerSubmenu } from './ProjectPickerSubmenu';
 import type { ProjectSummary, WebFrame, WebFrameGroup } from '../types';
@@ -55,7 +55,8 @@ export const CanvasContextMenus: React.FC<CanvasContextMenusProps> = ({
   onCopyFrameToProject,
   onCopyGroupToProject,
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const es = lang !== 'en';
   const frameGroup = contextMenuFrame
     ? groups.find((g) => g.frameIds.includes(contextMenuFrame.id))
     : undefined;
@@ -116,11 +117,23 @@ export const CanvasContextMenus: React.FC<CanvasContextMenusProps> = ({
             style={{ left, top }}
             onClick={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
-            className="fixed z-50 w-[210px] bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1.5 text-xs text-zinc-200 select-none transition-opacity duration-150"
+            className="wc-popover-in fixed z-50 w-[210px] bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-1.5 text-xs text-zinc-200 select-none transition-opacity duration-150"
           >
             <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400 truncate border-b border-white/10 mb-1">
               {targetGroup.name}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}${window.location.pathname}?group=${encodeURIComponent(targetGroup.id)}`;
+                navigator.clipboard?.writeText(url).catch(() => {});
+                onCloseGroupMenu();
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-left cursor-pointer text-zinc-200"
+            >
+              <Link2 className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+              <span>{es ? 'Copiar enlace del grupo' : 'Copy group link'}</span>
+            </button>
             <button
               type="button"
               onClick={() => {

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { CommentThread, WebFrame } from '../types';
 import { useI18n } from '../i18n';
-import { ShareMenu } from './ShareMenu';
+import { ShareMenu, type ShareSelectionTarget } from './ShareMenu';
 
 interface CommentSidebarProps {
   comments: CommentThread[];
@@ -19,8 +19,9 @@ interface CommentSidebarProps {
   currentUserName: string;
   showResolved: boolean;
   onToggleShowResolved: () => void;
-  onShare?: () => void;
+  onShare?: (url?: string) => void;
   copiedShare?: boolean;
+  shareSelectionTarget?: ShareSelectionTarget | null;
   onSelectComment: (comment: CommentThread) => void;
   onFocusFrame?: (frameId: string) => void;
   onToggleResolve: (commentId: string) => void;
@@ -49,6 +50,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   onToggleShowResolved,
   onShare,
   copiedShare = false,
+  shareSelectionTarget = null,
   onSelectComment,
   onFocusFrame,
   onToggleResolve,
@@ -113,6 +115,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
         {onShare && (
           <ShareMenu
             copied={copiedShare}
+            selectionTarget={shareSelectionTarget}
             onCopyLink={onShare}
             buttonClassName="wc-btn-primary text-xs py-1 px-3"
             align="right"

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { getAuthorInitials, type CommentThread } from '../types';
 import { useI18n } from '../i18n';
-import { ShareMenu } from './ShareMenu';
+import { ShareMenu, type ShareSelectionTarget } from './ShareMenu';
 
 interface TopHeaderProps {
   projectId: string;
@@ -33,6 +33,7 @@ interface TopHeaderProps {
   activePeers: Array<{ clientId: string; name: string; color: string }>;
   followingPeerId: string | null;
   copiedLink: boolean;
+  shareSelectionTarget?: ShareSelectionTarget | null;
   zoom: number;
   canvasTheme: 'dark' | 'light';
   soundEnabled: boolean;
@@ -50,7 +51,7 @@ interface TopHeaderProps {
   onMarkMentionsSeen: (ids: string[]) => void;
   onFocusMentionComment: (comment: CommentThread) => void;
   onToggleFollowPeer: (peerId: string) => void;
-  onCopyShareLink: () => void;
+  onCopyShareLink: (url?: string) => void;
   onZoomOut: () => void;
   onZoomIn: () => void;
   onFitToScreen: () => void;
@@ -72,6 +73,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   activePeers,
   followingPeerId,
   copiedLink,
+  shareSelectionTarget = null,
   zoom,
   canvasTheme,
   soundEnabled,
@@ -164,7 +166,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   return (
     <header
       ref={headerRef}
-      className="h-12 w-full bg-[#252525] border-b border-white/10 px-2 flex items-center shrink-0 z-30"
+      className="h-12 w-full bg-[#252525] border-b border-white/10 px-2 flex items-center shrink-0 relative z-50"
     >
       <div
         style={{
@@ -429,6 +431,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           <ShareMenu
             projectName={projectName}
             copied={copiedLink}
+            selectionTarget={shareSelectionTarget}
             onCopyLink={onCopyShareLink}
             buttonClassName="wc-btn-secondary whitespace-nowrap shrink-0"
             align="right"

@@ -2438,15 +2438,106 @@ export default function App() {
     }
   };
 
-  const handleCopyShareLink = async () => {
+  const handleCopyShareLink = async (customUrl?: string) => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(customUrl || window.location.href);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       // ignore
     }
   };
+
+  // Figma-style deep-link target for the currently selected page or group
+  const shareSelectionTarget = useMemo(() => {
+    if (!project) return null;
+    if (selectedFrameIds.length === 1) {
+      const f = project.frames.find((item) => item.id === selectedFrameIds[0]);
+      if (f) {
+        return {
+          label: f.title,
+          query: `?frame=${encodeURIComponent(f.id)}`,
+        };
+      }
+    }
+    if (selectedGroupId) {
+      const g = (project.groups || []).find((item) => item.id === selectedGroupId);
+      if (g) {
+        return {
+          label: g.name,
+          query: `?group=${encodeURIComponent(g.id)}`,
+        };
+      }
+    }
+    return null;
+  }, [project, selectedFrameIds, selectedGroupId]);
+
+  // Auto-focus camera once per project load when opening a ?frame= or ?group= deep link
+  const deepLinkHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!project || deepLinkHandledRef.current === project.id) return;
+    const params = new URLSearchParams(window.location.search);
+    const frameParam = params.get('frame');
+    const groupParam = params.get('group');
+    if (!frameParam && !groupParam) {
+      deepLinkHandledRef.current = project.id;
+      return;
+    }
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const fitBox = (minX: number, minY: number, maxX: number, maxY: number) => {
+      const bw = Math.max(100, maxX - minX);
+      const bh = Math.max(100, maxY - minY);
+      const pad = 120;
+      const nextZoom = Math.min(
+        1.25,
+        Math.max(0.18, Math.min((rect.width - pad) / bw, (rect.height - pad) / bh)),
+      );
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      triggerSmoothCamera();
+      setZoom(nextZoom);
+      setPan({
+        x: Math.round(rect.width / 2 - cx * nextZoom),
+        y: Math.round(rect.height / 2 - cy * nextZoom),
+      });
+    };
+
+    if (frameParam) {
+      const target = project.frames.find((f) => f.id === frameParam);
+      if (target) {
+        deepLinkHandledRef.current = project.id;
+        const parentGroup = (project.groups || []).find((g) =>
+          g.frameIds.includes(target.id),
+        );
+        if (parentGroup) {
+          setSelectedGroupId(parentGroup.id);
+          setEnteredGroupId(parentGroup.id);
+        }
+        setSelectedFrameIds([target.id]);
+        const span = getFrameSpan(target);
+        fitBox(target.x, target.y, target.x + span.w, target.y + span.h);
+      }
+      return;
+    }
+
+    if (groupParam) {
+      const targetGroup = (project.groups || []).find((g) => g.id === groupParam);
+      if (targetGroup) {
+        deepLinkHandledRef.current = project.id;
+        const members = project.frames.filter((f) =>
+          targetGroup.frameIds.includes(f.id),
+        );
+        setSelectedGroupId(targetGroup.id);
+        setEnteredGroupId(null);
+        setSelectedFrameIds([]);
+        if (members.length > 0) {
+          const gb = getGroupBounds(members);
+          fitBox(gb.minX, gb.minY, gb.maxX, gb.maxY);
+        }
+      }
+    }
+  }, [project, getFrameSpan, getGroupBounds, triggerSmoothCamera]);
 
   const canMergeFrameViews = useCallback(
     (target: WebFrame): boolean => {
@@ -2785,6 +2876,7 @@ export default function App() {
         activePeers={activePeers}
         followingPeerId={followingPeerId}
         copiedLink={copiedLink}
+        shareSelectionTarget={shareSelectionTarget}
         zoom={zoom}
         canvasTheme={canvasTheme}
         soundEnabled={soundEnabled}
@@ -3447,6 +3539,7 @@ export default function App() {
             onToggleShowResolved={() => setShowResolvedComments((v) => !v)}
             onShare={handleCopyShareLink}
             copiedShare={copiedLink}
+            shareSelectionTarget={shareSelectionTarget}
             onSelectComment={focusComment}
             onFocusFrame={(fid) => {
               const target = project?.frames.find((f) => f.id === fid);
