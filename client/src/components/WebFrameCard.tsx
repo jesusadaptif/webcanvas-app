@@ -2156,18 +2156,31 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           </>
         )}
 
-        {/* Resize Handle (bottom-right) */}
-        {tool === 'select' && (
+        {/* Resize Handle (concentric rounded corner arc, 13px offset from rounded-2xl = 16px radius) */}
+        {tool === 'select' && allowIndividualHover && (
           <div
             onPointerDown={handleResizePointerDown}
             title={t.resizeTooltip}
-            className={`absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-white border-2 border-blue-500 transition-opacity z-20 ${
-              isSelected || isImageFrame
-                ? 'opacity-0 group-hover:opacity-100'
+            className={`absolute -right-[15px] -bottom-[15px] w-[36px] h-[36px] transition-opacity duration-150 z-20 ${
+              isSelected
+                ? 'opacity-100'
                 : 'opacity-0 group-hover:opacity-100'
             }`}
             style={{ cursor: 'nwse-resize' }}
-          />
+          >
+            <svg
+              viewBox="0 0 36 36"
+              className="w-[36px] h-[36px] overflow-visible pointer-events-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]"
+              fill="none"
+            >
+              <path
+                d="M 5 34 A 29 29 0 0 0 34 5"
+                stroke="#f4f4f5"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
         )}
       </div>
       </div>
