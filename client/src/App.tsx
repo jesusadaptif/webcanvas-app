@@ -409,6 +409,7 @@ export default function App() {
     groupSelected: () => void;
     ungroupSelected: () => void;
   } | null>(null);
+  const reorderGroupMemberRef = useRef<((dir: -1 | 1) => boolean) | null>(null);
   const latestCursorRef = useRef<{ x: number; y: number } | null>(null);
   const latestViewportRef = useRef<{ viewX: number; viewY: number; zoom: number } | null>(null);
   const peerViewportsRef = useRef<Record<string, { viewX: number; viewY: number; zoom: number }>>({});
@@ -853,8 +854,15 @@ export default function App() {
         return;
       }
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
         return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const dir: -1 | 1 = e.key === 'ArrowLeft' ? -1 : 1;
+        if (reorderGroupMemberRef.current?.(dir)) {
+          e.preventDefault();
+          return;
+        }
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -1810,6 +1818,61 @@ export default function App() {
     if (selectedGroupIdRef.current === groupId) setSelectedGroupId(null);
     if (enteredGroupIdRef.current === groupId) setEnteredGroupId(null);
     persistAtomicOp(project.id, { op: 'group:delete', groupId });
+  };
+
+  reorderGroupMemberRef.current = (dir: -1 | 1): boolean => {
+    const proj = projectRef.current;
+    if (!proj || selectedFrameIds.length !== 1) return false;
+    const frameId = selectedFrameIds[0];
+    const group = (proj.groups || []).find((g) => g.frameIds.includes(frameId));
+    if (!group || group.frameIds.length < 2) return false;
+    const orderedFrames = group.frameIds
+      .map((id) => proj.frames.find((f) => f.id === id))
+      .filter((f): f is WebFrame => Boolean(f))
+      .sort((a, b) => a.x - b.x);
+    const curIdx = orderedFrames.findIndex((f) => f.id === frameId);
+    const nextIdx = curIdx + dir;
+    if (curIdx < 0 || nextIdx < 0 || nextIdx >= orderedFrames.length) return true;
+
+    pushUndoSnapshot(proj);
+    const swapped = [...orderedFrames];
+    [swapped[curIdx], swapped[nextIdx]] = [swapped[nextIdx], swapped[curIdx]];
+
+    const anchorX = Math.min(...orderedFrames.map((f) => f.x));
+    const anchorY = Math.min(...orderedFrames.map((f) => f.y));
+    let cursorX = anchorX;
+    const movedMap = new Map<string, WebFrame>();
+    for (const m of swapped) {
+      movedMap.set(m.id, { ...m, x: Math.round(cursorX), y: Math.round(anchorY) });
+      cursorX += getFrameSpan(m).w + GROUP_GAP;
+    }
+
+    const updatedGroup: WebFrameGroup = {
+      ...group,
+      frameIds: swapped.map((m) => m.id),
+    };
+    const nextFrames = proj.frames.map((f) => movedMap.get(f.id) || f);
+    const nextGroups = (proj.groups || []).map((g) =>
+      g.id === updatedGroup.id ? updatedGroup : g,
+    );
+    projectRef.current = { ...proj, frames: nextFrames, groups: nextGroups };
+    setProject((prev) =>
+      prev
+        ? {
+            ...prev,
+            frames: prev.frames.map((f) => movedMap.get(f.id) || f),
+            groups: (prev.groups || []).map((g) =>
+              g.id === updatedGroup.id ? updatedGroup : g,
+            ),
+          }
+        : prev,
+    );
+    for (const mf of movedMap.values()) {
+      sendWs({ type: 'frame:update', frame: mf });
+      persistAtomicOp(proj.id, { op: 'frame:update', frame: mf });
+    }
+    persistAtomicOp(proj.id, { op: 'group:upsert', group: updatedGroup });
+    return true;
   };
 
   groupShortcutRef.current = {
