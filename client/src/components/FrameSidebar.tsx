@@ -118,7 +118,6 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
     }
   };
   const [projectSearch, setProjectSearch] = useState('');
-  const [joinIdInput, setJoinIdInput] = useState('');
   const [draggedFrameId, setDraggedFrameId] = useState<string | null>(null);
   const [dragOverFrameId, setDragOverFrameId] = useState<string | null>(null);
   const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
@@ -582,7 +581,7 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
             </div>
           ) : (
             <div key="projects" className="wc-tab-in flex-1 flex flex-col overflow-hidden">
-              <div className="p-2 border-b border-white/[0.06] space-y-2">
+              <div className="p-2 border-b border-white/[0.06]">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -593,30 +592,6 @@ export const FrameSidebar: React.FC<FrameSidebarProps> = ({
                     className="w-full bg-white/[0.05] border border-white/10 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
                   />
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (joinIdInput.trim()) {
-                      onSwitchProject(joinIdInput.trim());
-                      setJoinIdInput('');
-                    }
-                  }}
-                  className="flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={joinIdInput}
-                    onChange={(e) => setJoinIdInput(e.target.value)}
-                    placeholder={t.goToId}
-                    className="flex-1 min-w-0 bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
-                  />
-                  <button
-                    type="submit"
-                    className="px-2 py-1 rounded-lg border border-white/10 bg-white/[0.06] hover:bg-white/10 text-[11px] text-zinc-200 cursor-pointer shrink-0"
-                  >
-                    {t.go}
-                  </button>
-                </form>
               </div>
               <div className="wc-scrollbar-thin flex-1 overflow-y-auto p-2 space-y-0.5">
                 {filteredProjects.map((proj) => {

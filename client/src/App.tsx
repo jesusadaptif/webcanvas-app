@@ -177,6 +177,12 @@ export default function App() {
   };
   const [showResolvedComments, setShowResolvedComments] = useState(false);
   const [detachingFrameId, setDetachingFrameId] = useState<string | null>(null);
+  const [liveFrameResize, setLiveFrameResize] = useState<{
+    frameId: string;
+    width: number;
+    height: number;
+    origWidth: number;
+  } | null>(null);
   const [detachingGroupId, setDetachingGroupId] = useState<string | null>(null);
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
   const [receivingGroupId, setReceivingGroupId] = useState<string | null>(null);
@@ -2058,15 +2064,57 @@ export default function App() {
       pushUndoSnapshot(projectRef.current);
     }
     lastDragSnapshotRef.current = now;
-    setProject((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        frames: prev.frames.map((f) => (f.id === updated.id ? updated : f)),
-      };
+
+    const curProj = projectRef.current;
+    const shiftedSiblings: WebFrame[] = [];
+    if (curProj) {
+      const oldFrame = curProj.frames.find((f) => f.id === updated.id);
+      const group = (curProj.groups || []).find((g) => g.frameIds.includes(updated.id));
+      const deltaSpanW = oldFrame
+        ? getFrameSpan(updated).w - getFrameSpan(oldFrame).w
+        : 0;
+
+      if (oldFrame && group && deltaSpanW !== 0) {
+        const shiftIds = new Set(
+          curProj.frames
+            .filter((f) => group.frameIds.includes(f.id) && f.id !== updated.id && f.x >= oldFrame.x)
+            .map((f) => f.id),
+        );
+        const nextFrames = curProj.frames.map((f) => {
+          if (f.id === updated.id) return updated;
+          if (shiftIds.has(f.id)) {
+            const shifted = { ...f, x: Math.round(f.x + deltaSpanW) };
+            shiftedSiblings.push(shifted);
+            return shifted;
+          }
+          return f;
+        });
+        const nextProject = { ...curProj, frames: nextFrames };
+        projectRef.current = nextProject;
+        setProject(nextProject);
+      } else {
+        const nextProject = {
+          ...curProj,
+          frames: curProj.frames.map((f) => (f.id === updated.id ? updated : f)),
+        };
+        projectRef.current = nextProject;
+        setProject(nextProject);
+      }
+    } else {
+      setProject((prev) =>
+        prev
+          ? { ...prev, frames: prev.frames.map((f) => (f.id === updated.id ? updated : f)) }
+          : prev,
+      );
+    }
+    window.queueMicrotask(() => {
+      sendWs({ type: 'frame:update', frame: updated });
+      persistAtomicOp(projectIdRef.current, { op: 'frame:update', frame: updated });
+      for (const sibling of shiftedSiblings) {
+        sendWs({ type: 'frame:update', frame: sibling });
+        persistAtomicOp(projectIdRef.current, { op: 'frame:update', frame: sibling });
+      }
     });
-    sendWs({ type: 'frame:update', frame: updated });
-    persistAtomicOp(projectIdRef.current, { op: 'frame:update', frame: updated });
   }, [pushUndoSnapshot, sendWs, persistAtomicOp]);
 
   const handleDeleteFrame = useCallback((frameId: string) => {
@@ -2890,6 +2938,24 @@ export default function App() {
     [mentionNotifications, seenMentionIds],
   );
 
+  const visualFrames = useMemo(() => {
+    const frames = project?.frames || [];
+    if (!liveFrameResize) return frames;
+    const orig = frames.find((f) => f.id === liveFrameResize.frameId);
+    if (!orig) return frames;
+    const deltaW = liveFrameResize.width - liveFrameResize.origWidth;
+    const group = (project?.groups || []).find((g) => g.frameIds.includes(orig.id));
+    return frames.map((f) => {
+      if (f.id === liveFrameResize.frameId) {
+        return { ...f, width: liveFrameResize.width, height: liveFrameResize.height };
+      }
+      if (group && deltaW !== 0 && group.frameIds.includes(f.id) && f.x >= orig.x) {
+        return { ...f, x: Math.round(f.x + deltaW) };
+      }
+      return f;
+    });
+  }, [project?.frames, project?.groups, liveFrameResize]);
+
   const visibleCanvasComments = useMemo(() => {
     const all = project?.comments || [];
     if (showResolvedComments) return all;
@@ -3241,7 +3307,7 @@ export default function App() {
           >
             {/* Frame Groups (behind frames) */}
             {(project?.groups || []).map((group) => {
-              const members = (project?.frames || []).filter((f) =>
+              const members = visualFrames.filter((f) =>
                 group.frameIds.includes(f.id),
               );
               const memberComments = (project?.comments || []).filter((c) =>
@@ -3261,6 +3327,9 @@ export default function App() {
                   isDropTarget={dropTargetGroupId === group.id}
                   isReceiving={receivingGroupId === group.id}
                   isDraggingGroup={draggingGroupId === group.id}
+                  isResizingGroup={Boolean(
+                    liveFrameResize && group.frameIds.includes(liveFrameResize.frameId),
+                  )}
                   isDetaching={detachingGroupId === group.id}
                   detachingFrameId={detachingGroupId === group.id ? detachingFrameId : null}
                   elasticBox={elasticGroupBox?.groupId === group.id ? elasticGroupBox : null}
@@ -3318,8 +3387,8 @@ export default function App() {
               </div>
             )}
 
-            {project?.frames.map((frame) => {
-              const parentGroup = (project.groups || []).find((g) =>
+            {visualFrames.map((frame) => {
+              const parentGroup = (project?.groups || []).find((g) =>
                 g.frameIds.includes(frame.id),
               );
   return (
@@ -3369,6 +3438,7 @@ export default function App() {
                 onContextMenuFrame={handleOpenContextMenu}
                 onZoomAtPoint={zoomAtPoint}
                 onUpdateFrame={handleUpdateFrame}
+                onLiveResize={setLiveFrameResize}
                 onFrameDragMove={handleFrameDragMove}
                 onFrameDragEnd={handleFrameDragEnd}
                 onDuplicateFrame={handleDuplicateFrame}

@@ -64,6 +64,35 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
   );
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
+  const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
+
+  const handlePopoverDragStart = (
+    commentId: string,
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, a')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = popoverOffsets[commentId] || { x: 0, y: 0 };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoom;
+      const dy = (ev.clientY - startY) / zoom;
+      setPopoverOffsets((prev) => ({
+        ...prev,
+        [commentId]: { x: orig.x + dx, y: orig.y + dy },
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   const handleResizePointerDown = (
     comment: CommentThread,
@@ -219,22 +248,22 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                   <>
                     <div
                       onPointerDown={(e) => handleResizePointerDown(comment, 'nw', e)}
-                      className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                      className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                       style={{ borderColor: comment.color }}
                     />
                     <div
                       onPointerDown={(e) => handleResizePointerDown(comment, 'ne', e)}
-                      className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                      className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                       style={{ borderColor: comment.color }}
                     />
                     <div
                       onPointerDown={(e) => handleResizePointerDown(comment, 'sw', e)}
-                      className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                      className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                       style={{ borderColor: comment.color }}
                     />
                     <div
                       onPointerDown={(e) => handleResizePointerDown(comment, 'se', e)}
-                      className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                      className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                       style={{ borderColor: comment.color }}
                     />
                   </>
@@ -299,16 +328,23 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                 </div>
               )}
 
-              {isActive && (
+              {isActive && (() => {
+                const offset = popoverOffsets[comment.id] || { x: 0, y: 0 };
+                return (
                 <div
                   style={{
+                    left: 22 + offset.x,
+                    top: -28 + offset.y,
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left top',
                   }}
-                  className="absolute left-[22px] -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  className="absolute w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center justify-between mb-2">
+                  <div
+                    onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
+                    className="flex items-center justify-between mb-2 cursor-grab active:cursor-grabbing select-none"
+                  >
                     <div className="flex items-center gap-2">
                       <span
                         className="w-2.5 h-2.5 rounded-full"
@@ -399,7 +435,8 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                     </button>
                   </form>
                 </div>
-              )}
+                );
+              })()}
             </div>
           </React.Fragment>
         );

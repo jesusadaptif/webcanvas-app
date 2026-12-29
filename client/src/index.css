@@ -31,7 +31,7 @@
   --wc-dur-med: 240ms;
 
   /* Cursor tokens (custom Figma-style arrow default + native OS cursors for Hand & Comment) */
-  --wc-cursor-default: url("/cursor-default.png") 3 2, default;
+  --wc-cursor-default: url("/cursor-default.png") 2 2, default;
   --wc-cursor-hand: grab;
   --wc-cursor-comment: url("/cursor-comment.svg") 2 17, crosshair;
 

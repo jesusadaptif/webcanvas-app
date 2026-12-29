@@ -75,6 +75,9 @@ interface WebFrameCardProps {
   ) => void;
   onZoomAtPoint?: (clientX: number, clientY: number, deltaY: number) => void;
   onUpdateFrame: (frame: WebFrame) => void;
+  onLiveResize?: (
+    resize: { frameId: string; width: number; height: number; origWidth: number } | null,
+  ) => void;
   onFrameDragMove?: (frame: WebFrame | null) => void;
   onFrameDragEnd?: (frame: WebFrame, origPos: { x: number; y: number }) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
@@ -130,6 +133,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onContextMenuFrame,
   onZoomAtPoint,
   onUpdateFrame,
+  onLiveResize,
   onFrameDragMove,
   onFrameDragEnd,
   onDuplicateFrame,
@@ -186,6 +190,34 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
+  const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  const handlePopoverDragStart = (
+    commentId: string,
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, a')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = popoverOffsets[commentId] || { x: 0, y: 0 };
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoom;
+      const dy = (ev.clientY - startY) / zoom;
+      setPopoverOffsets((prev) => ({
+        ...prev,
+        [commentId]: { x: orig.x + dx, y: orig.y + dy },
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+  const [liveResize, setLiveResize] = useState<{ width: number; height: number } | null>(null);
   const iframeInteractive = isSelected && !isDraggingFrame && tool !== 'hand' && (!isInGroup || isParentGroupSelected);
   const allowIndividualHover = !isInGroup || isParentGroupSelected;
   const [history, setHistory] = useState<string[]>([frame.url]);
@@ -354,8 +386,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   const mobileW = frame.mobileWidth || 390;
   const mobileH = frame.mobileHeight || 844;
-  const innerWidth = frame.hasMobile ? frame.width + mobileW + containerPad : frame.width;
-  const totalWidth = frame.hasMobile ? frame.width + mobileW + containerPad * 3 : frame.width;
+  const displayWidth = liveResize ? liveResize.width : frame.width;
+  const displayHeight = liveResize ? liveResize.height : frame.height;
+  const innerWidth = frame.hasMobile ? displayWidth + mobileW + containerPad : displayWidth;
+  const totalWidth = frame.hasMobile ? displayWidth + mobileW + containerPad * 3 : displayWidth;
   const mainOpenCommentsCount = comments.filter((c) => !c.resolved).length;
   const isCompactBar = frame.width < 680;
 
@@ -795,15 +829,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     let latestW = origW;
     let latestH = origH;
     setIsResizing(true);
+    setLiveResize({ width: origW, height: origH });
+    onLiveResize?.({ frameId: frame.id, width: origW, height: origH, origWidth: origW });
 
     const flushResize = () => {
       rafId = null;
-      onUpdateFrame({
-        ...frame,
-        preset: 'custom',
-        width: latestW,
-        height: latestH,
-      });
+      setLiveResize({ width: latestW, height: latestH });
+      onLiveResize?.({ frameId: frame.id, width: latestW, height: latestH, origWidth: origW });
     };
 
     const onMove = (ev: PointerEvent) => {
@@ -826,9 +858,18 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       window.removeEventListener('pointerup', onUp);
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
-        flushResize();
       }
+      setLiveResize(null);
       setIsResizing(false);
+      onLiveResize?.(null);
+      if (latestW !== origW || latestH !== origH) {
+        onUpdateFrame({
+          ...frame,
+          preset: 'custom',
+          width: latestW,
+          height: latestH,
+        });
+      }
     };
 
     window.addEventListener('pointermove', onMove);
@@ -1029,6 +1070,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       preset,
       width: dims.width,
       height: dims.height,
+    });
+    window.requestAnimationFrame(() => {
+      try {
+        mainIframeRef.current?.contentWindow?.dispatchEvent(new Event('resize'));
+      } catch {
+        // Cross-origin iframe
+      }
     });
   };
 
@@ -1270,8 +1318,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         {!isImageFrame && (
         <div
           onPointerDown={handleHeaderPointerDown}
-          style={{ width: frame.width }}
-          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b text-xs transition-[width,background-color,border-color] duration-300 ease-out shrink-0 ${
+          style={{ width: displayWidth }}
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b text-xs transition-[background-color,border-color] duration-150 shrink-0 ${
             frame.hasMobile
               ? 'rounded-t-xl rounded-b-none border-x border-t border-white/10'
               : 'rounded-t-2xl rounded-b-none border-white/10'
@@ -1344,6 +1392,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   height: opt.height,
                 });
                 setShowSizeMenu(false);
+                window.requestAnimationFrame(() => {
+                  try {
+                    mainIframeRef.current?.contentWindow?.dispatchEvent(new Event('resize'));
+                  } catch {
+                    // Cross-origin iframe
+                  }
+                });
               }}
             />
           </div>
@@ -1497,7 +1552,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           <div
             onPointerDown={handleHeaderPointerDown}
             style={{ width: mobileW }}
-            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-t-xl rounded-b-none border-x border-t border-b border-white/10 text-xs transition-[width,background-color,border-color] duration-300 ease-out shrink-0 ${
+            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-t-xl rounded-b-none border-x border-t border-b border-white/10 text-xs transition-[background-color,border-color] duration-150 shrink-0 ${
               tool === 'hand' ? '' : ''
             } ${
               isSelected
@@ -1651,7 +1706,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           if (wheelPassThrough) setWheelPassThrough(false);
         }}
         className={`relative overflow-visible ${
-          isResizing ? '' : 'transition-[width,height] duration-300 ease-out'
+          isResizing ? 'will-change-[width,height]' : ''
         } ${
           frame.hasMobile
             ? 'bg-transparent px-[40px] pb-[40px] pt-0'
@@ -1661,7 +1716,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         }`}
         style={{
           width: totalWidth,
-          height: frame.hasMobile ? Math.max(frame.height, mobileH) + containerPad : frame.height,
+          height: frame.hasMobile ? Math.max(displayHeight, mobileH) + containerPad : displayHeight,
         }}
       >
         <div
@@ -1671,7 +1726,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
             className={`relative overflow-hidden shrink-0 ${
-              isResizing ? '' : 'transition-[width,height] duration-300 ease-out'
+              isResizing ? 'will-change-[width,height]' : ''
             } ${
               frame.hasMobile
                 ? 'rounded-t-none rounded-b-xl border-x border-b border-white/10 bg-[#18181b]'
@@ -1679,7 +1734,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   ? 'rounded-2xl bg-transparent'
                   : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
             }`}
-            style={{ width: frame.width, height: frame.height }}
+            style={{ width: displayWidth, height: displayHeight }}
           >
             {frame.screenshotUrl ? (
               <img
@@ -1728,14 +1783,23 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 title={frame.title}
                 onLoad={() => handleIframeLoad(mainIframeRef.current)}
                 onError={() => setEmbedBlocked(true)}
-                style={{ pointerEvents: iframeInteractive ? 'auto' : 'none' }}
-                className="w-full h-full border-0 bg-[#18181b]"
+                style={{
+                  pointerEvents: iframeInteractive && !isResizing ? 'auto' : 'none',
+                  width: '100%',
+                  height: '100%',
+                }}
+                className="border-0 bg-[#18181b] shrink-0"
                 sandbox={
                   frame.useProxy
                     ? 'allow-scripts allow-same-origin allow-forms allow-popups'
                     : undefined
                 }
               />
+            )}
+            {liveResize && (
+              <div className="pointer-events-none absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-blue-600/90 text-white text-[11px] font-mono font-semibold shadow-lg z-30">
+                {liveResize.width} × {liveResize.height}
+              </div>
             )}
             {(tool === 'comment' || !iframeInteractive) && tool !== 'hand' && !embedBlocked && (
               <div
@@ -1756,7 +1820,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           {frame.hasMobile && (
             <div
               ref={mobileBoxRef}
-              className="relative bg-[#18181b] rounded-t-none rounded-b-xl border-x border-b border-white/10 overflow-hidden shrink-0 transition-[width,height] duration-300 ease-out"
+              className="relative bg-[#18181b] rounded-t-none rounded-b-xl border-x border-b border-white/10 overflow-hidden shrink-0"
               style={{ width: mobileW, height: mobileH }}
             >
               <iframe
@@ -1871,7 +1935,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                           handleRegionResizePointerDown(comment, 'nw', e)
                         }
                         title="Redimensionar recuadro"
-                        className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                        className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                         style={{ borderColor: comment.color }}
                       />
                       <div
@@ -1879,7 +1943,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                           handleRegionResizePointerDown(comment, 'ne', e)
                         }
                         title="Redimensionar recuadro"
-                        className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                        className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                         style={{ borderColor: comment.color }}
                       />
                       <div
@@ -1887,7 +1951,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                           handleRegionResizePointerDown(comment, 'sw', e)
                         }
                         title="Redimensionar recuadro"
-                        className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20"
+                        className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nesw-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                         style={{ borderColor: comment.color }}
                       />
                       <div
@@ -1895,7 +1959,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                           handleRegionResizePointerDown(comment, 'se', e)
                         }
                         title="Redimensionar recuadro"
-                        className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20"
+                        className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
                         style={{ borderColor: comment.color }}
                       />
                     </>
@@ -1965,16 +2029,23 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               )}
 
               {/* Thread Popover (constant screen scale regardless of zoom) */}
-              {isActive && (
+              {isActive && (() => {
+                const offset = popoverOffsets[comment.id] || { x: 0, y: 0 };
+                return (
                 <div
                   style={{
+                    left: 22 + offset.x,
+                    top: -28 + offset.y,
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left top',
                   }}
-                  className="absolute left-[22px] -top-7 w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  className="absolute w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center justify-between mb-2">
+                  <div
+                    onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
+                    className="flex items-center justify-between mb-2 cursor-grab active:cursor-grabbing select-none"
+                  >
                     <div className="flex items-center gap-2">
                       <span
                         className="w-2.5 h-2.5 rounded-full"
@@ -2072,7 +2143,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     </button>
                   </form>
                 </div>
-              )}
+                );
+              })()}
             </div>
             </React.Fragment>
           );

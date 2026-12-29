@@ -14,6 +14,7 @@ interface FrameGroupBoxProps {
   isReceiving?: boolean;
   isExiting?: boolean;
   isDraggingGroup?: boolean;
+  isResizingGroup?: boolean;
   isDetaching?: boolean;
   detachingFrameId?: string | null;
   elasticBox?: { left: number; top: number; width: number; height: number } | null;
@@ -44,6 +45,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
   isReceiving = false,
   isExiting = false,
   isDraggingGroup = false,
+  isResizingGroup = false,
   isDetaching = false,
   detachingFrameId = null,
   elasticBox = null,
@@ -165,9 +167,9 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
       className={`absolute z-0 rounded-2xl border-2 ${
         isExiting ? 'wc-group-exit' : isReceiving ? 'wc-group-receive' : ''
       } ${
-        isDraggingGroup
-          ? 'opacity-70 transition-[border-color,background-color,box-shadow,opacity] duration-150'
-          : 'transition-[left,top,width,height,border-color,background-color,box-shadow,opacity] duration-200 ease-out'
+        isDraggingGroup || isResizingGroup
+          ? `${isDraggingGroup ? 'opacity-70 ' : ''}transition-[border-color,background-color,box-shadow,opacity] duration-150`
+          : 'transition-[border-color,background-color,box-shadow,opacity] duration-150 ease-out'
       } ${
         isDetaching
           ? 'opacity-45 border-dashed'
