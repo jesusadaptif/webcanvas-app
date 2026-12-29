@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { toJpeg } from 'html-to-image';
 import {
   ArrowLeft,
   ArrowRight,
@@ -246,58 +245,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   const mainIframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const mobileIframeRef = React.useRef<HTMLIFrameElement>(null);
-  const bpSnapshotsRef = React.useRef<Partial<Record<'desktop' | 'tablet' | 'mobile', string>>>({});
-  const snapshotOverlayRef = React.useRef<HTMLImageElement | null>(null);
-  const snapshotHideTimerRef = React.useRef<number | null>(null);
-  const snapshotCaptureTimerRef = React.useRef<number | null>(null);
-
-  const getBreakpointKey = (w: number): 'desktop' | 'tablet' | 'mobile' =>
-    w < 640 ? 'mobile' : w < 1024 ? 'tablet' : 'desktop';
-
-  const captureBreakpointSnapshot = React.useCallback((widthForBp: number) => {
-    const iframe = mainIframeRef.current;
-    if (!iframe || frame.url === 'image://local' || frame.screenshotUrl || frame.hasMobile) return;
-    let doc: Document | null = null;
-    try {
-      doc = iframe.contentDocument;
-    } catch {
-      return;
-    }
-    if (!doc?.body) return;
-    const bp = getBreakpointKey(widthForBp);
-    const w = iframe.clientWidth || widthForBp;
-    const h = iframe.clientHeight || frame.height;
-    const runCapture = () => {
-      toJpeg(doc!.documentElement, {
-        quality: 0.6,
-        pixelRatio: 0.75,
-        width: w,
-        height: h,
-        cacheBust: false,
-        skipFonts: true,
-        backgroundColor: '#18181b',
-      })
-        .then((dataUrl) => {
-          if (dataUrl) bpSnapshotsRef.current[bp] = dataUrl;
-        })
-        .catch(() => {
-          // Ignore cross-origin or canvas-taint snapshot failures
-        });
-    };
-    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-    if (typeof ric === 'function') {
-      ric(runCapture, { timeout: 1500 });
-    } else {
-      window.setTimeout(runCapture, 120);
-    }
-  }, [frame.url, frame.screenshotUrl, frame.hasMobile, frame.height]);
-
-  React.useEffect(() => {
-    return () => {
-      if (snapshotHideTimerRef.current !== null) window.clearTimeout(snapshotHideTimerRef.current);
-      if (snapshotCaptureTimerRef.current !== null) window.clearTimeout(snapshotCaptureTimerRef.current);
-    };
-  }, []);
   const frameContainerRef = React.useRef<HTMLDivElement>(null);
   const mobileBoxRef = React.useRef<HTMLDivElement>(null);
   const wheelTimerRef = React.useRef<number | null>(null);
@@ -963,19 +910,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         badgeEl.textContent = `${latestW} × ${latestH}`;
       }
       const nextBp = latestW < 640 ? 0 : latestW < 1024 ? 1 : 3;
-      const snapKey = getBreakpointKey(latestW);
-      const snapEl = snapshotOverlayRef.current;
-      const cachedSnap = bpSnapshotsRef.current[snapKey];
-      if (snapEl && cachedSnap) {
-        if (snapEl.getAttribute('src') !== cachedSnap) {
-          snapEl.setAttribute('src', cachedSnap);
-        }
-        snapEl.style.opacity = '1';
-        snapEl.style.visibility = 'visible';
-      } else if (snapEl) {
-        snapEl.style.opacity = '0';
-        snapEl.style.visibility = 'hidden';
-      }
       if (nextBp !== lastBp) {
         lastBp = nextBp;
         try {
@@ -1029,18 +963,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           width: latestW,
           height: latestH,
         });
-        if (snapshotHideTimerRef.current !== null) window.clearTimeout(snapshotHideTimerRef.current);
-        snapshotHideTimerRef.current = window.setTimeout(() => {
-          const snapEl = snapshotOverlayRef.current;
-          if (snapEl) {
-            snapEl.style.opacity = '0';
-            snapEl.style.visibility = 'hidden';
-          }
-          captureBreakpointSnapshot(latestW);
-        }, 200);
-      } else if (snapshotOverlayRef.current) {
-        snapshotOverlayRef.current.style.opacity = '0';
-        snapshotOverlayRef.current.style.visibility = 'hidden';
       }
     };
 
@@ -1249,12 +1171,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       } catch {
         // Cross-origin iframe
       }
-      if (snapshotCaptureTimerRef.current !== null) {
-        window.clearTimeout(snapshotCaptureTimerRef.current);
-      }
-      snapshotCaptureTimerRef.current = window.setTimeout(() => {
-        captureBreakpointSnapshot(dims.width);
-      }, 450);
     });
   };
 
@@ -1970,15 +1886,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
                 src={iframeSrc}
                 title={frame.title}
-                onLoad={() => {
-                  handleIframeLoad(mainIframeRef.current);
-                  if (snapshotCaptureTimerRef.current !== null) {
-                    window.clearTimeout(snapshotCaptureTimerRef.current);
-                  }
-                  snapshotCaptureTimerRef.current = window.setTimeout(() => {
-                    captureBreakpointSnapshot(frame.width);
-                  }, 600);
-                }}
+                onLoad={() => handleIframeLoad(mainIframeRef.current)}
                 onError={() => setEmbedBlocked(true)}
                 style={{
                   pointerEvents: iframeInteractive && !isResizing ? 'auto' : 'none',
@@ -1991,17 +1899,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     ? 'allow-scripts allow-same-origin allow-forms allow-popups'
                     : undefined
                 }
-              />
-            )}
-            {!isImageFrame && !frame.hasMobile && (
-              <img
-                ref={snapshotOverlayRef}
-                data-frame-snapshot={frame.id}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                style={{ opacity: 0, visibility: 'hidden' }}
-                className="pointer-events-none absolute inset-0 w-full h-full object-cover object-top z-[15] select-none"
               />
             )}
             {isResizing && (
