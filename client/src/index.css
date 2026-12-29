@@ -31,7 +31,7 @@
   --wc-dur-med: 240ms;
 
   /* Cursor tokens (custom Figma-style arrow default + native OS cursors for Hand & Comment) */
-  --wc-cursor-default: url("/cursor-default.png") 2 2, default;
+  --wc-cursor-default: url("/cursor-default.png") 1 1, default;
   --wc-cursor-hand: grab;
   --wc-cursor-comment: url("/cursor-comment.svg") 2 17, crosshair;
 
@@ -424,6 +424,27 @@ body,
 [data-tool="comment"],
 [data-tool="comment"] * {
   cursor: var(--wc-cursor-comment) !important;
+}
+
+/* Native resize cursors override the custom default arrow */
+.cursor-nwse-resize,
+[style*="nwse-resize"] {
+  cursor: nwse-resize !important;
+}
+
+.cursor-nesw-resize,
+[style*="nesw-resize"] {
+  cursor: nesw-resize !important;
+}
+
+html[data-resizing="nwse"],
+html[data-resizing="nwse"] * {
+  cursor: nwse-resize !important;
+}
+
+html[data-resizing="nesw"],
+html[data-resizing="nesw"] * {
+  cursor: nesw-resize !important;
 }
 
 input[type="text"],

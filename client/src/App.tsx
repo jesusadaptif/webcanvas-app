@@ -177,12 +177,6 @@ export default function App() {
   };
   const [showResolvedComments, setShowResolvedComments] = useState(false);
   const [detachingFrameId, setDetachingFrameId] = useState<string | null>(null);
-  const [liveFrameResize, setLiveFrameResize] = useState<{
-    frameId: string;
-    width: number;
-    height: number;
-    origWidth: number;
-  } | null>(null);
   const [detachingGroupId, setDetachingGroupId] = useState<string | null>(null);
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
   const [receivingGroupId, setReceivingGroupId] = useState<string | null>(null);
@@ -2938,24 +2932,6 @@ export default function App() {
     [mentionNotifications, seenMentionIds],
   );
 
-  const visualFrames = useMemo(() => {
-    const frames = project?.frames || [];
-    if (!liveFrameResize) return frames;
-    const orig = frames.find((f) => f.id === liveFrameResize.frameId);
-    if (!orig) return frames;
-    const deltaW = liveFrameResize.width - liveFrameResize.origWidth;
-    const group = (project?.groups || []).find((g) => g.frameIds.includes(orig.id));
-    return frames.map((f) => {
-      if (f.id === liveFrameResize.frameId) {
-        return { ...f, width: liveFrameResize.width, height: liveFrameResize.height };
-      }
-      if (group && deltaW !== 0 && group.frameIds.includes(f.id) && f.x >= orig.x) {
-        return { ...f, x: Math.round(f.x + deltaW) };
-      }
-      return f;
-    });
-  }, [project?.frames, project?.groups, liveFrameResize]);
-
   const visibleCanvasComments = useMemo(() => {
     const all = project?.comments || [];
     if (showResolvedComments) return all;
@@ -3307,7 +3283,7 @@ export default function App() {
           >
             {/* Frame Groups (behind frames) */}
             {(project?.groups || []).map((group) => {
-              const members = visualFrames.filter((f) =>
+              const members = (project?.frames || []).filter((f) =>
                 group.frameIds.includes(f.id),
               );
               const memberComments = (project?.comments || []).filter((c) =>
@@ -3327,9 +3303,6 @@ export default function App() {
                   isDropTarget={dropTargetGroupId === group.id}
                   isReceiving={receivingGroupId === group.id}
                   isDraggingGroup={draggingGroupId === group.id}
-                  isResizingGroup={Boolean(
-                    liveFrameResize && group.frameIds.includes(liveFrameResize.frameId),
-                  )}
                   isDetaching={detachingGroupId === group.id}
                   detachingFrameId={detachingGroupId === group.id ? detachingFrameId : null}
                   elasticBox={elasticGroupBox?.groupId === group.id ? elasticGroupBox : null}
@@ -3387,7 +3360,7 @@ export default function App() {
               </div>
             )}
 
-            {visualFrames.map((frame) => {
+            {(project?.frames || []).map((frame) => {
               const parentGroup = (project?.groups || []).find((g) =>
                 g.frameIds.includes(frame.id),
               );
@@ -3401,6 +3374,7 @@ export default function App() {
                 isSelected={selectedFrameIds.includes(frame.id)}
                 isMultiSelected={selectedFrameIds.length > 1 && selectedFrameIds.includes(frame.id)}
                 isInGroup={Boolean(parentGroup)}
+                parentGroupId={parentGroup?.id}
                 isParentGroupSelected={Boolean(parentGroup && enteredGroupId === parentGroup.id)}
                 onEnterParentGroup={
                   parentGroup
@@ -3438,7 +3412,6 @@ export default function App() {
                 onContextMenuFrame={handleOpenContextMenu}
                 onZoomAtPoint={zoomAtPoint}
                 onUpdateFrame={handleUpdateFrame}
-                onLiveResize={setLiveFrameResize}
                 onFrameDragMove={handleFrameDragMove}
                 onFrameDragEnd={handleFrameDragEnd}
                 onDuplicateFrame={handleDuplicateFrame}

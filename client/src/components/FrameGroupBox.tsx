@@ -115,6 +115,7 @@ export const FrameGroupBox: React.FC<FrameGroupBoxProps> = React.memo(({
 
   return (
     <div
+      data-group-box={group.id}
       onPointerDown={(e) => onPointerDownHeader(group, e)}
       onDoubleClick={(e) => {
         e.stopPropagation();

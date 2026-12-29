@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, MessageSquare, Send, Trash2, X } from 'lucide-react';
 import {
   MentionDropdown,
@@ -66,6 +66,10 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
   const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
 
+  useEffect(() => {
+    setPopoverOffsets({});
+  }, [activeCommentId]);
+
   const handlePopoverDragStart = (
     commentId: string,
     e: React.PointerEvent<HTMLDivElement>,
@@ -103,6 +107,8 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
     e.preventDefault();
     const targetEl = e.currentTarget;
     targetEl.setPointerCapture(e.pointerId);
+    const resizeDir = corner === 'nw' || corner === 'se' ? 'nwse' : 'nesw';
+    document.documentElement.dataset.resizing = resizeDir;
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -137,6 +143,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
     };
 
     const cleanup = () => {
+      delete document.documentElement.dataset.resizing;
       targetEl.removeEventListener('pointermove', onMove);
       targetEl.removeEventListener('pointerup', cleanup);
       targetEl.removeEventListener('pointercancel', cleanup);

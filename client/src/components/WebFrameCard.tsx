@@ -47,6 +47,7 @@ interface WebFrameCardProps {
   isSelected: boolean;
   isMultiSelected?: boolean;
   isInGroup?: boolean;
+  parentGroupId?: string;
   isParentGroupSelected?: boolean;
   onEnterParentGroup?: () => void;
   onDragParentGroup?: (e: React.PointerEvent) => void;
@@ -75,9 +76,6 @@ interface WebFrameCardProps {
   ) => void;
   onZoomAtPoint?: (clientX: number, clientY: number, deltaY: number) => void;
   onUpdateFrame: (frame: WebFrame) => void;
-  onLiveResize?: (
-    resize: { frameId: string; width: number; height: number; origWidth: number } | null,
-  ) => void;
   onFrameDragMove?: (frame: WebFrame | null) => void;
   onFrameDragEnd?: (frame: WebFrame, origPos: { x: number; y: number }) => void;
   onDuplicateFrame: (frame: WebFrame, targetPreset: Exclude<ViewportPreset, 'custom'>) => void;
@@ -115,6 +113,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   isSelected,
   isMultiSelected,
   isInGroup = false,
+  parentGroupId,
   isParentGroupSelected = false,
   onEnterParentGroup,
   onDragParentGroup,
@@ -133,7 +132,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onContextMenuFrame,
   onZoomAtPoint,
   onUpdateFrame,
-  onLiveResize,
   onFrameDragMove,
   onFrameDragEnd,
   onDuplicateFrame,
@@ -191,6 +189,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  React.useEffect(() => {
+    setPopoverOffsets({});
+  }, [activeCommentId]);
   const handlePopoverDragStart = (
     commentId: string,
     e: React.PointerEvent<HTMLDivElement>,
@@ -217,7 +218,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
-  const [liveResize, setLiveResize] = useState<{ width: number; height: number } | null>(null);
   const iframeInteractive = isSelected && !isDraggingFrame && tool !== 'hand' && (!isInGroup || isParentGroupSelected);
   const allowIndividualHover = !isInGroup || isParentGroupSelected;
   const [history, setHistory] = useState<string[]>([frame.url]);
@@ -233,7 +233,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [mainScroll, setMainScroll] = useState({ x: 0, y: 0 });
   const [mobileScroll, setMobileScroll] = useState({ x: 0, y: 0 });
 
-  const mainIframeRef = React.useRef<HTMLIFrameElement>(null);
+  const mainIframeRef = React.useRef<HTMLIFrameElement | null>(null);
+  const mobileLayerIframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const mobileIframeRef = React.useRef<HTMLIFrameElement>(null);
   const frameContainerRef = React.useRef<HTMLDivElement>(null);
   const mobileBoxRef = React.useRef<HTMLDivElement>(null);
@@ -386,8 +387,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   const mobileW = frame.mobileWidth || 390;
   const mobileH = frame.mobileHeight || 844;
-  const displayWidth = liveResize ? liveResize.width : frame.width;
-  const displayHeight = liveResize ? liveResize.height : frame.height;
+  const displayWidth = frame.width;
+  const displayHeight = frame.height;
   const innerWidth = frame.hasMobile ? displayWidth + mobileW + containerPad : displayWidth;
   const totalWidth = frame.hasMobile ? displayWidth + mobileW + containerPad * 3 : displayWidth;
   const mainOpenCommentsCount = comments.filter((c) => !c.resolved).length;
@@ -580,6 +581,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     e.preventDefault();
     const targetEl = e.currentTarget;
     targetEl.setPointerCapture(e.pointerId);
+    const resizeDir = corner === 'nw' || corner === 'se' ? 'nwse' : 'nesw';
+    document.documentElement.dataset.resizing = resizeDir;
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -625,6 +628,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     };
 
     const cleanup = () => {
+      delete document.documentElement.dataset.resizing;
       targetEl.removeEventListener('pointermove', onMove);
       targetEl.removeEventListener('pointerup', cleanup);
       targetEl.removeEventListener('pointercancel', cleanup);
@@ -829,13 +833,81 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     let latestW = origW;
     let latestH = origH;
     setIsResizing(true);
-    setLiveResize({ width: origW, height: origH });
-    onLiveResize?.({ frameId: frame.id, width: origW, height: origH, origWidth: origW });
+    document.documentElement.dataset.resizing = 'nwse';
+
+    // Capture DOM nodes once for zero-rerender 60fps direct DOM resizing
+    const rootEl = document.querySelector(`[data-frame-id="${frame.id}"]`) as HTMLElement | null;
+    const barEl = document.querySelector(`[data-frame-bar="${frame.id}"]`) as HTMLElement | null;
+    const outerEl = document.querySelector(`[data-frame-outer="${frame.id}"]`) as HTMLElement | null;
+    const innerEl = document.querySelector(`[data-frame-inner="${frame.id}"]`) as HTMLElement | null;
+    const viewportEl = document.querySelector(`[data-frame-viewport="${frame.id}"]`) as HTMLElement | null;
+    const badgeEl = document.querySelector(`[data-frame-size-badge="${frame.id}"]`) as HTMLElement | null;
+    const groupBoxEl = parentGroupId
+      ? (document.querySelector(`[data-group-box="${parentGroupId}"]`) as HTMLElement | null)
+      : null;
+    const groupOrigW = groupBoxEl ? parseFloat(groupBoxEl.style.width) || 0 : 0;
+    const groupOrigH = groupBoxEl ? parseFloat(groupBoxEl.style.height) || 0 : 0;
+    const groupOrigLeft = frame.x;
+    const siblings: Array<{ el: HTMLElement; origLeft: number }> = parentGroupId
+      ? Array.from(document.querySelectorAll(`[data-parent-group="${parentGroupId}"]`))
+          .filter((el) => el.getAttribute('data-frame-id') !== frame.id)
+          .map((el) => ({
+            el: el as HTMLElement,
+            origLeft: parseFloat((el as HTMLElement).style.left) || 0,
+          }))
+          .filter((s) => s.origLeft >= groupOrigLeft)
+      : [];
+
+    const origBottom = frame.hasMobile ? Math.max(origH, mobileH) + containerPad : origH;
+    const mobileLayerEl = mobileLayerIframeRef.current;
+    const mainLayerEl = mainIframeRef.current;
+    const canSwapMobileLayer =
+      Boolean(mobileLayerEl && mainLayerEl) && !isImageFrame && !frame.hasMobile;
 
     const flushResize = () => {
       rafId = null;
-      setLiveResize({ width: latestW, height: latestH });
-      onLiveResize?.({ frameId: frame.id, width: latestW, height: latestH, origWidth: origW });
+      const dw = latestW - origW;
+      const dh = latestH - origH;
+      const newTotalW = frame.hasMobile ? latestW + mobileW + containerPad * 3 : latestW;
+      const newInnerW = frame.hasMobile ? latestW + mobileW + containerPad : latestW;
+      const newOuterH = frame.hasMobile ? Math.max(latestH, mobileH) + containerPad : latestH;
+
+      if (rootEl) rootEl.style.width = `${newTotalW}px`;
+      if (barEl) barEl.style.width = `${latestW}px`;
+      if (outerEl) {
+        outerEl.style.width = `${newTotalW}px`;
+        outerEl.style.height = `${newOuterH}px`;
+      }
+      if (innerEl) innerEl.style.width = `${newInnerW}px`;
+      if (viewportEl) {
+        viewportEl.style.width = `${latestW}px`;
+        viewportEl.style.height = `${latestH}px`;
+      }
+      if (badgeEl) {
+        badgeEl.textContent = `${latestW} × ${latestH}`;
+      }
+      // Instant 0ms swap to pre-rendered mobile iframe when crossing < 640px
+      if (canSwapMobileLayer && mobileLayerEl && mainLayerEl) {
+        const showMobile = latestW < 640;
+        mainLayerEl.style.opacity = showMobile ? '0' : '1';
+        mainLayerEl.style.visibility = showMobile ? 'hidden' : 'visible';
+        mainLayerEl.style.zIndex = showMobile ? '0' : '2';
+        mobileLayerEl.style.opacity = showMobile ? '1' : '0';
+        mobileLayerEl.style.visibility = showMobile ? 'visible' : 'hidden';
+        mobileLayerEl.style.zIndex = showMobile ? '2' : '0';
+      }
+      if (groupBoxEl && groupOrigW > 0) {
+        groupBoxEl.style.width = `${Math.max(100, groupOrigW + dw)}px`;
+        const nextOuterDeltaH = newOuterH - origBottom;
+        if (nextOuterDeltaH > 0) {
+          groupBoxEl.style.height = `${Math.max(100, groupOrigH + nextOuterDeltaH)}px`;
+        } else {
+          groupBoxEl.style.height = `${Math.max(100, groupOrigH + Math.min(0, dh))}px`;
+        }
+      }
+      for (const s of siblings) {
+        s.el.style.left = `${Math.round(s.origLeft + dw)}px`;
+      }
     };
 
     const onMove = (ev: PointerEvent) => {
@@ -859,9 +931,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
       }
-      setLiveResize(null);
       setIsResizing(false);
-      onLiveResize?.(null);
+      delete document.documentElement.dataset.resizing;
       if (latestW !== origW || latestH !== origH) {
         onUpdateFrame({
           ...frame,
@@ -1198,6 +1269,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
   return (
     <div
+      data-frame-id={frame.id}
+      data-parent-group={parentGroupId || undefined}
       className={`absolute group ${
         isDraggingFrame || isDraggingGroup
           ? 'opacity-70 z-30 will-change-[left,top]'
@@ -1317,6 +1390,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         {/* Main / Desktop Top Bar (flush to viewport below; hidden for pure image frames) */}
         {!isImageFrame && (
         <div
+          data-frame-bar={frame.id}
           onPointerDown={handleHeaderPointerDown}
           style={{ width: displayWidth }}
           className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b text-xs transition-[background-color,border-color] duration-150 shrink-0 ${
@@ -1687,6 +1761,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       {/* Unified Frame Viewport Container (encloses Desktop + optional Mobile) */}
       <div
         ref={frameContainerRef}
+        data-frame-outer={frame.id}
         onPointerDown={(e) => {
           if (tool === 'hand') {
             return;
@@ -1720,11 +1795,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         }}
       >
         <div
+          data-frame-inner={frame.id}
           className={`flex items-start h-full ${frame.hasMobile ? 'gap-[40px]' : 'gap-0'}`}
           style={{ width: innerWidth }}
         >
           {/* Primary Viewport (Desktop / Tablet / Mobile) */}
           <div
+            data-frame-viewport={frame.id}
             className={`relative overflow-hidden shrink-0 ${
               isResizing ? 'will-change-[width,height]' : ''
             } ${
@@ -1734,7 +1811,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   ? 'rounded-2xl bg-transparent'
                   : 'rounded-t-none rounded-b-2xl bg-[#18181b]'
             }`}
-            style={{ width: displayWidth, height: displayHeight }}
+            style={{ width: displayWidth, height: displayHeight, contain: 'layout style size' }}
           >
             {frame.screenshotUrl ? (
               <img
@@ -1776,29 +1853,70 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 </div>
               </div>
             ) : (
-              <iframe
-                ref={mainIframeRef}
-                key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
-                src={iframeSrc}
-                title={frame.title}
-                onLoad={() => handleIframeLoad(mainIframeRef.current)}
-                onError={() => setEmbedBlocked(true)}
-                style={{
-                  pointerEvents: iframeInteractive && !isResizing ? 'auto' : 'none',
-                  width: '100%',
-                  height: '100%',
-                }}
-                className="border-0 bg-[#18181b] shrink-0"
-                sandbox={
-                  frame.useProxy
-                    ? 'allow-scripts allow-same-origin allow-forms allow-popups'
-                    : undefined
-                }
-              />
+              <>
+                <iframe
+                  ref={mainIframeRef}
+                  key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
+                  src={iframeSrc}
+                  title={frame.title}
+                  onLoad={() => handleIframeLoad(mainIframeRef.current)}
+                  onError={() => setEmbedBlocked(true)}
+                  style={{
+                    position: 'relative',
+                    pointerEvents:
+                      iframeInteractive && !isResizing && (frame.width >= 640 || frame.hasMobile)
+                        ? 'auto'
+                        : 'none',
+                    width: '100%',
+                    height: '100%',
+                    opacity: frame.width < 640 && !frame.hasMobile && !isImageFrame ? 0 : 1,
+                    visibility:
+                      frame.width < 640 && !frame.hasMobile && !isImageFrame ? 'hidden' : 'visible',
+                    zIndex: frame.width < 640 && !frame.hasMobile && !isImageFrame ? 0 : 2,
+                  }}
+                  className="border-0 bg-[#18181b] shrink-0"
+                  sandbox={
+                    frame.useProxy
+                      ? 'allow-scripts allow-same-origin allow-forms allow-popups'
+                      : undefined
+                  }
+                />
+                {!isImageFrame && !frame.hasMobile && (
+                  <iframe
+                    ref={mobileLayerIframeRef}
+                    key={`${frame.id}-prerender-mobile-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
+                    src={iframeSrc}
+                    title={`${frame.title} (Mobile pre-rendered)`}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      height: '100%',
+                      minWidth: 320,
+                      maxWidth: 640,
+                      opacity: frame.width < 640 ? 1 : 0,
+                      visibility: frame.width < 640 ? 'visible' : 'hidden',
+                      zIndex: frame.width < 640 ? 2 : 0,
+                      pointerEvents:
+                        iframeInteractive && !isResizing && frame.width < 640 ? 'auto' : 'none',
+                    }}
+                    className="border-0 bg-[#18181b] shrink-0"
+                    sandbox={
+                      frame.useProxy
+                        ? 'allow-scripts allow-same-origin allow-forms allow-popups'
+                        : undefined
+                    }
+                  />
+                )}
+              </>
             )}
-            {liveResize && (
-              <div className="pointer-events-none absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-blue-600/90 text-white text-[11px] font-mono font-semibold shadow-lg z-30">
-                {liveResize.width} × {liveResize.height}
+            {isResizing && (
+              <div
+                data-frame-size-badge={frame.id}
+                className="pointer-events-none absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-blue-600/90 text-white text-[11px] font-mono font-semibold shadow-lg z-30"
+              >
+                {displayWidth} × {displayHeight}
               </div>
             )}
             {(tool === 'comment' || !iframeInteractive) && tool !== 'hand' && !embedBlocked && (
