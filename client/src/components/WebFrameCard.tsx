@@ -855,20 +855,52 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     const groupBoxEl = parentGroupId
       ? (document.querySelector(`[data-group-box="${parentGroupId}"]`) as HTMLElement | null)
       : null;
-    const groupOrigW = groupBoxEl ? parseFloat(groupBoxEl.style.width) || 0 : 0;
-    const groupOrigH = groupBoxEl ? parseFloat(groupBoxEl.style.height) || 0 : 0;
+    const GROUP_PAD_X = 40;
+    const GROUP_PAD_TOP = 78;
+    const GROUP_PAD_BOTTOM = 40;
+    const origBarH = barEl ? barEl.offsetHeight : 0;
     const groupOrigLeft = frame.x;
-    const siblings: Array<{ el: HTMLElement; origLeft: number }> = parentGroupId
-      ? Array.from(document.querySelectorAll(`[data-parent-group="${parentGroupId}"]`))
-          .filter((el) => el.getAttribute('data-frame-id') !== frame.id)
-          .map((el) => ({
-            el: el as HTMLElement,
-            origLeft: parseFloat((el as HTMLElement).style.left) || 0,
-          }))
-          .filter((s) => s.origLeft >= groupOrigLeft)
+    const allGroupMembers: Array<{
+      id: string;
+      el: HTMLElement;
+      origLeft: number;
+      origTop: number;
+      origW: number;
+      origH: number;
+      isSelf: boolean;
+      shiftRight: boolean;
+    }> = parentGroupId
+      ? Array.from(document.querySelectorAll(`[data-parent-group="${parentGroupId}"]`)).map(
+          (node) => {
+            const el = node as HTMLElement;
+            const id = el.getAttribute('data-frame-id') || '';
+            const origLeft = parseFloat(el.style.left) || 0;
+            const origTop = parseFloat(el.style.top) || 0;
+            const origMemberW = el.offsetWidth || parseFloat(el.style.width) || 0;
+            const origMemberH = el.offsetHeight || 0;
+            const isSelf = id === frame.id;
+            return {
+              id,
+              el,
+              origLeft,
+              origTop,
+              origW: origMemberW,
+              origH: origMemberH,
+              isSelf,
+              shiftRight: !isSelf && origLeft >= groupOrigLeft,
+            };
+          },
+        )
       : [];
+    const origGroupRect = groupBoxEl
+      ? {
+          left: groupBoxEl.style.left,
+          top: groupBoxEl.style.top,
+          width: groupBoxEl.style.width,
+          height: groupBoxEl.style.height,
+        }
+      : null;
 
-    const origBottom = frame.hasMobile ? Math.max(origH, mobileH) + containerPad : origH;
     const iframeDoc = (() => {
       try {
         return mainIframeRef.current?.contentDocument || null;
@@ -889,7 +921,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     const flushResize = () => {
       rafId = null;
       const dw = latestW - origW;
-      const dh = latestH - origH;
       const newTotalW = frame.hasMobile ? latestW + mobileW + containerPad * 3 : latestW;
       const newInnerW = frame.hasMobile ? latestW + mobileW + containerPad : latestW;
       const newOuterH = frame.hasMobile ? Math.max(latestH, mobileH) + containerPad : latestH;
@@ -918,17 +949,28 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           // Cross-origin iframe
         }
       }
-      if (groupBoxEl && groupOrigW > 0) {
-        groupBoxEl.style.width = `${Math.max(100, groupOrigW + dw)}px`;
-        const nextOuterDeltaH = newOuterH - origBottom;
-        if (nextOuterDeltaH > 0) {
-          groupBoxEl.style.height = `${Math.max(100, groupOrigH + nextOuterDeltaH)}px`;
-        } else {
-          groupBoxEl.style.height = `${Math.max(100, groupOrigH + Math.min(0, dh))}px`;
+      // Shift right-hand siblings and compute exact group bounds from all members
+      if (groupBoxEl && allGroupMembers.length > 0) {
+        const curBarH = barEl ? barEl.offsetHeight : origBarH;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const m of allGroupMembers) {
+          const mx = m.shiftRight ? Math.round(m.origLeft + dw) : m.origLeft;
+          const my = m.origTop;
+          const mw = m.isSelf ? newTotalW : m.origW;
+          const mh = m.isSelf ? newOuterH + curBarH : m.origH;
+          if (m.shiftRight) m.el.style.left = `${mx}px`;
+          if (mx < minX) minX = mx;
+          if (my < minY) minY = my;
+          if (mx + mw > maxX) maxX = mx + mw;
+          if (my + mh > maxY) maxY = my + mh;
         }
-      }
-      for (const s of siblings) {
-        s.el.style.left = `${Math.round(s.origLeft + dw)}px`;
+        groupBoxEl.style.left = `${minX - GROUP_PAD_X}px`;
+        groupBoxEl.style.top = `${minY - GROUP_PAD_TOP}px`;
+        groupBoxEl.style.width = `${maxX - minX + GROUP_PAD_X * 2}px`;
+        groupBoxEl.style.height = `${maxY - minY + GROUP_PAD_TOP + GROUP_PAD_BOTTOM}px`;
       }
     };
 
@@ -963,6 +1005,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           width: latestW,
           height: latestH,
         });
+      } else if (groupBoxEl && origGroupRect) {
+        groupBoxEl.style.left = origGroupRect.left;
+        groupBoxEl.style.top = origGroupRect.top;
+        groupBoxEl.style.width = origGroupRect.width;
+        groupBoxEl.style.height = origGroupRect.height;
+        for (const m of allGroupMembers) {
+          if (m.shiftRight) m.el.style.left = `${m.origLeft}px`;
+        }
       }
     };
 
