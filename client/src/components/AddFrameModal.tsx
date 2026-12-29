@@ -61,29 +61,12 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
     );
     if (presets.length === 0) return;
 
-    setCheckingProxy(true);
-    let detectedUseProxy = true;
-    try {
-      const res = await fetch(
-        `/api/proxy?check=1&url=${encodeURIComponent(normalized)}`,
-      );
-      if (res.ok) {
-        const json = (await res.json()) as { needsProxy?: boolean };
-        if (typeof json.needsProxy === 'boolean') {
-          detectedUseProxy = json.needsProxy;
-        }
-      }
-    } catch {
-      detectedUseProxy = true;
-    } finally {
-      setCheckingProxy(false);
-    }
-
+    // Always load via proxy so scroll-anchored comments and navigation work reliably
     onAdd({
       title: derivedTitle,
       url: normalized,
       presets,
-      useProxy: detectedUseProxy,
+      useProxy: true,
     });
   };
 

@@ -2061,12 +2061,75 @@ export default function App() {
 
     const curProj = projectRef.current;
     const shiftedSiblings: WebFrame[] = [];
+    const movedComments: CommentThread[] = [];
     if (curProj) {
       const oldFrame = curProj.frames.find((f) => f.id === updated.id);
       const group = (curProj.groups || []).find((g) => g.frameIds.includes(updated.id));
       const deltaSpanW = oldFrame
         ? getFrameSpan(updated).w - getFrameSpan(oldFrame).w
         : 0;
+
+      // Reposition pinned comments proportionally when a page changes size / viewport
+      let nextComments = curProj.comments;
+      if (oldFrame && oldFrame.width > 0 && updated.width > 0) {
+        const isImg = updated.url === 'image://local';
+        const mainWidthChanged = updated.width !== oldFrame.width;
+        const mainHeightChanged = isImg && oldFrame.height > 0 && updated.height !== oldFrame.height;
+        const oldPad = oldFrame.hasMobile ? 40 : 0;
+        const newPad = updated.hasMobile ? 40 : 0;
+        const oldMobW = oldFrame.mobileWidth || 390;
+        const newMobW = updated.mobileWidth || 390;
+        const mobChanged =
+          Boolean(updated.hasMobile) &&
+          (oldFrame.width !== updated.width || oldMobW !== newMobW || oldPad !== newPad);
+
+        if (mainWidthChanged || mainHeightChanged || mobChanged) {
+          const scaleX = updated.width / oldFrame.width;
+          const scaleY = isImg && oldFrame.height > 0 ? updated.height / oldFrame.height : 1;
+          const oldMobOrigin = oldFrame.width + oldPad * 2;
+          const newMobOrigin = updated.width + newPad * 2;
+          const mobScaleX = oldMobW > 0 ? newMobW / oldMobW : 1;
+
+          nextComments = curProj.comments.map((c) => {
+            if (c.frameId !== updated.id) return c;
+            const vp = c.viewport || 'main';
+            if (vp === 'mobile' && mobChanged) {
+              const relX = c.x - oldMobOrigin;
+              const nextX = Math.round(newMobOrigin + Math.max(0, Math.min(newMobW, relX * mobScaleX)));
+              const nextW = c.width ? Math.max(24, Math.round(c.width * mobScaleX)) : c.width;
+              if (nextX !== c.x || nextW !== c.width) {
+                const moved = { ...c, x: nextX, width: nextW };
+                movedComments.push(moved);
+                return moved;
+              }
+              return c;
+            }
+            if (vp === 'main' && (mainWidthChanged || mainHeightChanged)) {
+              const relX = c.x - oldPad;
+              const nextX = Math.round(newPad + Math.max(0, Math.min(updated.width, relX * scaleX)));
+              const nextW = c.width ? Math.max(24, Math.round(c.width * scaleX)) : c.width;
+              const nextY = mainHeightChanged
+                ? Math.round(Math.max(0, Math.min(updated.height, c.y * scaleY)))
+                : c.y;
+              const nextH =
+                mainHeightChanged && c.height
+                  ? Math.max(24, Math.round(c.height * scaleY))
+                  : c.height;
+              if (
+                nextX !== c.x ||
+                nextY !== c.y ||
+                nextW !== c.width ||
+                nextH !== c.height
+              ) {
+                const moved = { ...c, x: nextX, y: nextY, width: nextW, height: nextH };
+                movedComments.push(moved);
+                return moved;
+              }
+            }
+            return c;
+          });
+        }
+      }
 
       if (oldFrame && group && deltaSpanW !== 0) {
         const shiftIds = new Set(
@@ -2083,13 +2146,14 @@ export default function App() {
           }
           return f;
         });
-        const nextProject = { ...curProj, frames: nextFrames };
+        const nextProject = { ...curProj, frames: nextFrames, comments: nextComments };
         projectRef.current = nextProject;
         setProject(nextProject);
       } else {
         const nextProject = {
           ...curProj,
           frames: curProj.frames.map((f) => (f.id === updated.id ? updated : f)),
+          comments: nextComments,
         };
         projectRef.current = nextProject;
         setProject(nextProject);
@@ -2107,6 +2171,10 @@ export default function App() {
       for (const sibling of shiftedSiblings) {
         sendWs({ type: 'frame:update', frame: sibling });
         persistAtomicOp(projectIdRef.current, { op: 'frame:update', frame: sibling });
+      }
+      for (const mc of movedComments) {
+        sendWs({ type: 'comment:update', comment: mc });
+        persistAtomicOp(projectIdRef.current, { op: 'comment:update', comment: mc });
       }
     });
   }, [pushUndoSnapshot, sendWs, persistAtomicOp]);

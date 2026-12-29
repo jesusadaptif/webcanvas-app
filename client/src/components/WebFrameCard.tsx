@@ -222,14 +222,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [isEntered, setIsEntered] = useState(false);
 
   React.useEffect(() => {
-    if (isInGroup || !isSelected || !allowIndividualHover || tool !== 'select') {
+    if (!isSelected || !allowIndividualHover || tool !== 'select') {
       setIsEntered(false);
     }
-  }, [isInGroup, isSelected, allowIndividualHover, tool]);
+  }, [isSelected, allowIndividualHover, tool]);
 
-  const iframeInteractive = isInGroup
-    ? isSelected && !isDraggingFrame && tool !== 'hand' && isParentGroupSelected
-    : isEntered && isSelected && !isDraggingFrame && tool !== 'hand';
+  const iframeInteractive =
+    isEntered && isSelected && !isDraggingFrame && tool !== 'hand' && allowIndividualHover;
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [iframeNavCount, setIframeNavCount] = useState(0);
@@ -287,21 +286,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       setHistoryIndex(next.length - 1);
       return next;
     });
-    let detectedUseProxy = frame.useProxy;
-    try {
-      const res = await fetch(
-        `/api/proxy?check=1&url=${encodeURIComponent(normalized)}`,
-      );
-      if (res.ok) {
-        const json = (await res.json()) as { needsProxy?: boolean };
-        if (typeof json.needsProxy === 'boolean') {
-          detectedUseProxy = json.needsProxy;
-        }
-      }
-    } catch {
-      // keep existing
-    }
-    onUpdateFrame({ ...frame, url: normalized, useProxy: detectedUseProxy });
+    onUpdateFrame({ ...frame, url: normalized, useProxy: true });
     setReloadKey((k) => k + 1);
   };
 
@@ -386,11 +371,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     setMobileUrlInput(frame.mobileUrl || frame.url);
   }, [frame.mobileUrl, frame.url]);
 
-  const iframeSrc = frame.useProxy
+  const effectiveUseProxy = frame.url !== 'image://local';
+  const iframeSrc = effectiveUseProxy
     ? `/api/proxy?url=${encodeURIComponent(frame.url)}`
     : frame.url;
   const mobileEffectiveUrl = frame.mobileUrl || frame.url;
-  const mobileIframeSrc = frame.useProxy
+  const mobileIframeSrc = effectiveUseProxy
     ? `/api/proxy?url=${encodeURIComponent(mobileEffectiveUrl)}`
     : mobileEffectiveUrl;
 
@@ -423,7 +409,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         setIframeNavCount((c) => c + 1);
       }
     }
-    if (!iframe || !frame.useProxy) return;
+    if (!iframe || !effectiveUseProxy) return;
     try {
       const win = iframe.contentWindow as (Window & typeof globalThis) | null;
       const doc = iframe.contentDocument;
@@ -464,22 +450,41 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         }
       });
 
+      const readDocScroll = (targetEl?: Element | null) => ({
+        x: Math.round(
+          Math.max(
+            targetEl?.scrollLeft || 0,
+            doc.scrollingElement?.scrollLeft || 0,
+            doc.documentElement?.scrollLeft || 0,
+            doc.body?.scrollLeft || 0,
+            win.scrollX || 0,
+          ),
+        ),
+        y: Math.round(
+          Math.max(
+            targetEl?.scrollTop || 0,
+            doc.scrollingElement?.scrollTop || 0,
+            doc.documentElement?.scrollTop || 0,
+            doc.body?.scrollTop || 0,
+            win.scrollY || 0,
+          ),
+        ),
+      });
+
       const readScroll = (ev?: Event) => {
-        const defaultRoot = doc.scrollingElement || doc.documentElement || doc.body;
-        let targetEl: Element | null = defaultRoot;
+        let targetEl: Element | null = doc.scrollingElement || doc.documentElement || doc.body;
         if (ev?.target && ev.target !== doc && ev.target instanceof Element) {
           if (ev.target.scrollHeight > ev.target.clientHeight + 1 || ev.target.scrollWidth > ev.target.clientWidth + 1) {
             targetEl = ev.target;
           }
         }
-        const sx = Math.round(targetEl?.scrollLeft ?? win.scrollX ?? 0);
-        const sy = Math.round(targetEl?.scrollTop ?? win.scrollY ?? 0);
+        const pos = readDocScroll(targetEl);
         if (isMain) {
           if (targetEl) mainScrollElRef.current = targetEl;
-          setMainScroll({ x: sx, y: sy });
+          setMainScroll(pos);
         } else {
           if (targetEl) mobileScrollElRef.current = targetEl;
-          setMobileScroll({ x: sx, y: sy });
+          setMobileScroll(pos);
         }
       };
       readScroll();
@@ -506,13 +511,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           const lx = Math.round((absX - cRect.left) / curZoom);
           const ly = Math.round((absY - cRect.top) / curZoom);
           const vp = isMain ? 'main' : 'mobile';
-          const root = doc.scrollingElement || doc.documentElement || doc.body;
+          const activeScrollEl = isMain ? mainScrollElRef.current : mobileScrollElRef.current;
+          const pos = readDocScroll(activeScrollEl);
           localPos = {
             x: lx,
             y: ly,
             viewport: vp,
-            scrollX: Math.round(root?.scrollLeft ?? win.scrollX ?? 0),
-            scrollY: Math.round(root?.scrollTop ?? win.scrollY ?? 0),
+            scrollX: pos.x,
+            scrollY: pos.y,
           };
         }
         onContextMenuFrame({ clientX: absX, clientY: absY }, frame.id, localPos);
@@ -1124,6 +1130,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               behavior: 'instant' as ScrollBehavior,
             });
             if (el.scrollTop !== prevTop || el.scrollLeft !== prevLeft) {
+              const isMainTarget = targetIframe === mainIframeRef.current;
+              const nextPos = { x: Math.round(el.scrollLeft), y: Math.round(el.scrollTop) };
+              if (isMainTarget) {
+                mainScrollElRef.current = el;
+                setMainScroll(nextPos);
+              } else {
+                mobileScrollElRef.current = el;
+                setMobileScroll(nextPos);
+              }
               return true;
             }
           }
@@ -1140,6 +1155,15 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             behavior: 'instant' as ScrollBehavior,
           });
           if (root.scrollTop !== prevTop || root.scrollLeft !== prevLeft) {
+            const isMainTarget = targetIframe === mainIframeRef.current;
+            const nextPos = { x: Math.round(root.scrollLeft), y: Math.round(root.scrollTop) };
+            if (isMainTarget) {
+              mainScrollElRef.current = root;
+              setMainScroll(nextPos);
+            } else {
+              mobileScrollElRef.current = root;
+              setMobileScroll(nextPos);
+            }
             return true;
           }
         }
@@ -1149,6 +1173,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         top: dy,
         behavior: 'instant' as ScrollBehavior,
       });
+      const isMainTarget = targetIframe === mainIframeRef.current;
+      const nextPos = { x: Math.round(win.scrollX), y: Math.round(win.scrollY) };
+      if (isMainTarget) {
+        setMainScroll(nextPos);
+      } else {
+        setMobileScroll(nextPos);
+      }
       return true;
     } catch {
       return false;
@@ -1169,7 +1200,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     const targetIframe =
       target === 'mobile' ? mobileIframeRef.current : mainIframeRef.current;
 
-    if (frame.useProxy && scrollIframeAtPoint(targetIframe, e)) {
+    if (effectiveUseProxy && scrollIframeAtPoint(targetIframe, e)) {
       return;
     }
 
@@ -1933,7 +1964,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             ) : (
               <iframe
                 ref={mainIframeRef}
-                key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
+                key={`${frame.id}-main-${frame.url}-${effectiveUseProxy}-${reloadKey}-${reloadToken}`}
                 src={iframeSrc}
                 title={frame.title}
                 onLoad={() => handleIframeLoad(mainIframeRef.current)}
@@ -1945,7 +1976,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 }}
                 className="border-0 bg-[#18181b] shrink-0"
                 sandbox={
-                  frame.useProxy
+                  effectiveUseProxy
                     ? 'allow-scripts allow-same-origin allow-forms allow-popups'
                     : undefined
                 }
@@ -1963,7 +1994,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               <div
                 onClick={handleOverlayClick}
                 onDoubleClick={(e) => {
-                  if (!isInGroup && tool === 'select') {
+                  if (allowIndividualHover && tool === 'select') {
                     e.stopPropagation();
                     if (!isSelected) onSelectFrame(frame.id, false);
                     setIsEntered(true);
@@ -1990,14 +2021,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             >
               <iframe
                 ref={mobileIframeRef}
-                key={`${frame.id}-mobile-${mobileEffectiveUrl}-${frame.useProxy}-${reloadKey}-${mobileReloadKey}-${reloadToken}`}
+                key={`${frame.id}-mobile-${mobileEffectiveUrl}-${effectiveUseProxy}-${reloadKey}-${mobileReloadKey}-${reloadToken}`}
                 src={mobileIframeSrc}
                 title={`${frame.title} (Mobile)`}
                 onLoad={() => handleIframeLoad(mobileIframeRef.current, false)}
                 style={{ pointerEvents: iframeInteractive ? 'auto' : 'none' }}
                 className="w-full h-full border-0 bg-[#18181b]"
                 sandbox={
-                  frame.useProxy
+                  effectiveUseProxy
                     ? 'allow-scripts allow-same-origin allow-forms allow-popups'
                     : undefined
                 }
@@ -2006,7 +2037,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 <div
                   onClick={handleOverlayClick}
                   onDoubleClick={(e) => {
-                    if (!isInGroup && tool === 'select') {
+                    if (allowIndividualHover && tool === 'select') {
                       e.stopPropagation();
                       if (!isSelected) onSelectFrame(frame.id, false);
                       setIsEntered(true);
