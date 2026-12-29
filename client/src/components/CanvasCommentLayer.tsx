@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, MessageSquare, Pencil, Send, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, MessageSquare, Pencil, Trash2, X } from 'lucide-react';
 import {
   CommentImageDraftStrip,
   CommentImageList,
@@ -7,6 +7,7 @@ import {
   CommentRichToolbar,
   MentionDropdown,
   applyMentionSelection,
+  formatRelativeTime,
   getActiveMentionQuery,
   renderTextWithMentions,
   toggleCommentReaction,
@@ -62,7 +63,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
   onDeleteComment,
   currentUserName,
 }) => {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [draftText, setDraftText, clearDraftText] = useDraftStorage(
     'webcanvas_draft_new_canvas',
   );
@@ -308,8 +309,8 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                   comment.resolved
                     ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
                     : isActive
-                      ? 'opacity-100'
-                      : 'opacity-75 hover:opacity-100 cursor-pointer'
+                      ? 'opacity-100 border-solid'
+                      : 'opacity-85 border-dashed hover:opacity-100 cursor-pointer'
                 }`}
                 style={{
                   left: comment.x,
@@ -343,7 +344,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
             )}
 
             <div
-              className="group/pin absolute z-20"
+              className={`group/pin absolute ${isActive ? 'z-[60]' : 'z-20'}`}
               style={{ left: comment.x, top: comment.y }}
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
@@ -391,23 +392,27 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left center',
                   }}
-                  className="hidden group-hover/pin:flex items-center gap-1.5 absolute left-[22px] -top-7 px-2.5 py-1.5 rounded-xl bg-[#252525]/95 border border-white/15 shadow-2xl text-xs whitespace-nowrap pointer-events-none z-40"
+                  className="hidden group-hover/pin:flex items-center gap-2.5 absolute left-[24px] -top-8 px-3 py-2 rounded-[18px] bg-[#2c2c2c] border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.45)] text-xs pointer-events-none z-40 min-w-[180px] max-w-[280px]"
                 >
                   <span
-                    className="w-2 h-2 rounded-full shrink-0"
+                    className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0"
                     style={{ backgroundColor: comment.color }}
-                  />
-                  <span className="font-semibold text-white shrink-0">
-                    {comment.author}:
+                  >
+                    {getAuthorInitials(comment.author)}
                   </span>
-                  <span className="text-zinc-200 truncate max-w-[220px]">
-                    {comment.text}
-                  </span>
-                  {comment.replies.length > 0 && (
-                    <span className="text-[10px] text-zinc-400 shrink-0">
-                      (+{comment.replies.length})
-                    </span>
-                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 leading-tight">
+                      <span className="font-semibold text-white truncate">
+                        {comment.author}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 shrink-0">
+                        {formatRelativeTime(comment.createdAt, lang)}
+                      </span>
+                    </div>
+                    <div className="text-[12px] text-zinc-200 truncate leading-snug mt-0.5">
+                      {comment.text}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -421,26 +426,35 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left top',
                   }}
-                  className="absolute w-72 bg-[#252525] border border-white/15 rounded-xl shadow-2xl p-3 text-left z-30"
+                  className="absolute w-[340px] bg-[#2c2c2c] border border-white/10 rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] p-3.5 text-left z-30"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div
                     onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
-                    className="flex items-center justify-between mb-2 cursor-grab active:cursor-grabbing select-none"
+                    className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/[0.08] cursor-grab active:cursor-grabbing select-none"
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className="w-2.5 h-2.5 rounded-full"
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0"
                         style={{ backgroundColor: comment.color }}
-                      />
-                      <span className="text-xs font-semibold text-white">
-                        {comment.author}
+                      >
+                        {getAuthorInitials(comment.author)}
                       </span>
-                      {comment.editedAt && (
-                        <span className="text-[10px] italic text-zinc-400">
-                          {t.editedLabel}
-                        </span>
-                      )}
+                      <div className="leading-tight">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-semibold text-white">
+                            {comment.author}
+                          </span>
+                          <span className="text-[10px] text-zinc-400">
+                            {formatRelativeTime(comment.createdAt, lang)}
+                          </span>
+                          {comment.editedAt && (
+                            <span className="text-[10px] italic text-zinc-400">
+                              {t.editedLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <button
@@ -488,7 +502,8 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                       </button>
                     </div>
                   </div>
-                  {editingCommentId === comment.id ? (
+                  <div className="group/msg">
+                    {editingCommentId === comment.id ? (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -561,6 +576,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                       })
                     }
                   />
+                  </div>
                   {comment.replies.length > 0 && (
                     <div className="space-y-2 border-t border-white/10 pt-2 mb-2.5 max-h-36 overflow-y-auto">
                       {comment.replies.map((r) => (
@@ -603,13 +619,19 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                         value={replyText}
                         onChange={(e) => setReplyText(e.target.value)}
                         placeholder={t.replyPlaceholder}
-                        className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                        className="flex-1 bg-[#1f1f1f] border border-white/10 rounded-full px-3.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#0d99ff]"
                       />
                       <button
                         type="submit"
-                        className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                        title={t.sendTooltip}
+                        disabled={!replyText.trim() && replyImages.length === 0}
+                        className={`w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                          replyText.trim() || replyImages.length > 0
+                            ? 'bg-[#0d99ff] hover:bg-[#0c8ce9] text-white'
+                            : 'bg-white/10 text-zinc-500 cursor-not-allowed'
+                        }`}
                       >
-                        <Send className="w-3.5 h-3.5" />
+                        <ArrowUp className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <CommentRichToolbar
@@ -655,7 +677,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
             </div>
           )}
           <div
-            className="absolute z-30"
+            className="absolute z-[60]"
             style={{ left: draftPin.x, top: draftPin.y }}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
@@ -672,88 +694,87 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
             >
               <MessageSquare className="w-3.5 h-3.5 text-white" />
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!draftText.trim() && draftImages.length === 0) return;
-                onSubmitDraftComment(draftText.trim(), draftTag, draftImages);
-                clearDraftText();
-                setDraftTag(undefined);
-                setDraftImages([]);
-              }}
-              style={{
-                left: draftPin.width ? draftPin.width + 14 : 22,
-                transform: `scale(${1 / zoom})`,
-                transformOrigin: 'left top',
-              }}
-              className="absolute -top-7 w-72 bg-[#252525] border border-blue-500/60 rounded-xl shadow-2xl p-3"
-            >
-              <MentionDropdown
-                query={getActiveMentionQuery(draftText)}
-                suggestions={mentionSuggestions}
-                onSelect={(name) =>
-                  setDraftText(applyMentionSelection(draftText, name))
-                }
-              />
-              <textarea
-                autoFocus
-                rows={2}
-                value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
-                placeholder={t.commentPlaceholder}
-                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 resize-none mb-2"
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
+            {(() => {
+              const hasDraftContent = Boolean(draftText.trim() || draftImages.length > 0);
+              return (
+                <form
+                  onSubmit={(e) => {
                     e.preventDefault();
+                    if (!hasDraftContent) return;
+                    onSubmitDraftComment(draftText.trim(), draftTag, draftImages);
                     clearDraftText();
                     setDraftTag(undefined);
                     setDraftImages([]);
-                    onCancelDraft();
-                  } else if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (draftText.trim() || draftImages.length > 0) {
-                      onSubmitDraftComment(draftText.trim(), draftTag, draftImages);
-                      clearDraftText();
-                      setDraftTag(undefined);
-                      setDraftImages([]);
+                  }}
+                  style={{
+                    left: draftPin.width ? draftPin.width + 14 : 24,
+                    transform: `scale(${1 / zoom})`,
+                    transformOrigin: 'left top',
+                  }}
+                  className="absolute -top-7 w-[296px] bg-[#2c2c2c] ring-1 ring-[#0d99ff] shadow-[0_16px_40px_rgba(0,0,0,0.5)] rounded-[14px] p-3"
+                >
+                  <MentionDropdown
+                    query={getActiveMentionQuery(draftText)}
+                    suggestions={mentionSuggestions}
+                    onSelect={(name) =>
+                      setDraftText(applyMentionSelection(draftText, name))
                     }
-                  }
-                }}
-              />
-              <CommentImageDraftStrip
-                images={draftImages}
-                onRemove={(idx) => setDraftImages((prev) => prev.filter((_, i) => i !== idx))}
-              />
-              <div className="flex items-center justify-between gap-1.5">
-                <CommentRichToolbar
-                  onInsertEmoji={(em) => setDraftText(`${draftText}${em}`)}
-                  onAddImage={(url) => setDraftImages((prev) => [...prev, url])}
-                  onInsertMention={() =>
-                    setDraftText(draftText && !draftText.endsWith(' ') ? `${draftText} @` : `${draftText}@`)
-                  }
-                />
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearDraftText();
-                      setDraftTag(undefined);
-                      setDraftImages([]);
-                      onCancelDraft();
-                    }}
-                    className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-3 py-1 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
-                  >
-                    Publicar
-                  </button>
-                </div>
-              </div>
-            </form>
+                  />
+                  <div className="flex items-center gap-2">
+                    <textarea
+                      autoFocus
+                      rows={hasDraftContent ? 2 : 1}
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                      placeholder={t.addCommentPlaceholder}
+                      className="flex-1 bg-transparent text-[13px] text-white placeholder:text-zinc-400 focus:outline-none resize-none leading-snug py-1"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          clearDraftText();
+                          setDraftTag(undefined);
+                          setDraftImages([]);
+                          onCancelDraft();
+                        } else if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          if (hasDraftContent) {
+                            onSubmitDraftComment(draftText.trim(), draftTag, draftImages);
+                            clearDraftText();
+                            setDraftTag(undefined);
+                            setDraftImages([]);
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                  <CommentImageDraftStrip
+                    images={draftImages}
+                    onRemove={(idx) => setDraftImages((prev) => prev.filter((_, i) => i !== idx))}
+                  />
+                  <div className="flex items-center justify-between gap-1.5 pt-2 mt-1 border-t border-white/[0.08]">
+                    <CommentRichToolbar
+                      onInsertEmoji={(em) => setDraftText(`${draftText}${em}`)}
+                      onAddImage={(url) => setDraftImages((prev) => [...prev, url])}
+                      onInsertMention={() =>
+                        setDraftText(draftText && !draftText.endsWith(' ') ? `${draftText} @` : `${draftText}@`)
+                      }
+                    />
+                    <button
+                      type="submit"
+                      disabled={!hasDraftContent}
+                      title={t.sendTooltip}
+                      className={`w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+                        hasDraftContent
+                          ? 'bg-[#0d99ff] hover:bg-[#0c8ce9] text-white cursor-pointer'
+                          : 'bg-white/15 text-zinc-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+              );
+            })()}
           </div>
         </>
       )}

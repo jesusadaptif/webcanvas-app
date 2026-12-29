@@ -346,7 +346,9 @@ export const CommentReactionsBar: React.FC<{
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className="inline-flex items-center justify-center w-6 h-5 rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+        className={`inline-flex items-center justify-center w-6 h-5 rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-opacity duration-150 ${
+          open ? 'opacity-100' : 'opacity-0 group-hover/msg:opacity-100'
+        }`}
       >
         <SmilePlus className="w-3 h-3" />
       </button>
@@ -389,10 +391,22 @@ export function toggleCommentReaction(
   } else {
     list.push(cleanUser);
   }
-  if (list.length === 0) {
-    delete next[emoji];
-  } else {
-    next[emoji] = list;
-  }
-  return next;
+  return list.length === 0 ? (delete next[emoji], next) : ((next[emoji] = list), next);
+}
+
+export function formatRelativeTime(iso: string, lang: 'en' | 'es' = 'es'): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (diffSec < 60) return lang === 'en' ? 'now' : 'ahora';
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return lang === 'en' ? `${min}m ago` : `hace ${min}m`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return lang === 'en' ? `${hrs}h ago` : `hace ${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return lang === 'en' ? `${days}d ago` : `hace ${days}d`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return lang === 'en' ? `${months} mo. ago` : `hace ${months} mes${months === 1 ? '' : 'es'}`;
+  const years = Math.floor(months / 12);
+  return lang === 'en' ? `${years}y ago` : `hace ${years}a`;
 }

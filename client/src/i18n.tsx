@@ -50,6 +50,10 @@ const TRANSLATIONS = {
     deleteComment: 'Delete comment',
     editComment: 'Edit comment',
     editedLabel: 'Edited',
+    commentHeading: 'Comment',
+    addCommentPlaceholder: 'Add a comment',
+    copyCommentLink: 'Copy link',
+    sendTooltip: 'Send',
     collapseComments: 'Collapse comments panel',
     // Bottom Toolbar
     toolSelect: 'Move / Select (V)',
@@ -220,6 +224,10 @@ const TRANSLATIONS = {
     deleteComment: 'Eliminar comentario',
     editComment: 'Editar comentario',
     editedLabel: 'Editado',
+    commentHeading: 'Comentario',
+    addCommentPlaceholder: 'Agregar un comentario',
+    copyCommentLink: 'Copiar enlace',
+    sendTooltip: 'Enviar',
     collapseComments: 'Contraer panel de comentarios',
     // Bottom Toolbar
     toolSelect: 'Mover / Seleccionar (V)',
