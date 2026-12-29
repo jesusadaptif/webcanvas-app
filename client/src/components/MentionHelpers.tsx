@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AtSign, ImagePlus, Smile, SmilePlus, X } from 'lucide-react';
 
 export function useDraftStorage(key: string): [string, (val: string) => void, () => void] {
   const [value, setValue] = React.useState<string>(() => {
@@ -109,3 +110,289 @@ export const MentionDropdown: React.FC<MentionDropdownProps> = ({
     </div>
   );
 };
+
+const QUICK_EMOJIS = [
+  '👍', '❤️', '🔥', '🎉', '✅',
+  '⚠️', '🐛', '👀', '✨', '🚀',
+  '💡', '🙏', '❌', '💯', '😍',
+  '🤔', '👏', '⚡', '🎯', '📌',
+];
+
+export function compressCommentImage(file: File): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : null;
+      if (!result) {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 800;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(result);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        } catch {
+          resolve(result);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = result;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
+interface CommentRichToolbarProps {
+  onInsertEmoji: (emoji: string) => void;
+  onAddImage: (dataUrl: string) => void;
+  onInsertMention: () => void;
+}
+
+export const CommentRichToolbar: React.FC<CommentRichToolbarProps> = ({
+  onInsertEmoji,
+  onAddImage,
+  onInsertMention,
+}) => {
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setEmojiOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [emojiOpen]);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const dataUrl = await compressCommentImage(file);
+    if (dataUrl) onAddImage(dataUrl);
+  };
+
+  return (
+    <div ref={wrapRef} className="relative flex items-center gap-0.5 shrink-0">
+      <button
+        type="button"
+        title="Insertar emoji"
+        onClick={() => setEmojiOpen((v) => !v)}
+        className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+      >
+        <Smile className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        title="Adjuntar imagen"
+        onClick={() => fileRef.current?.click()}
+        className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+      >
+        <ImagePlus className="w-3.5 h-3.5" />
+      </button>
+      <button
+        type="button"
+        title="Mencionar (@)"
+        onClick={onInsertMention}
+        className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+      >
+        <AtSign className="w-3.5 h-3.5" />
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+
+      {emojiOpen && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="wc-popover-in absolute bottom-full left-0 mb-1.5 grid grid-cols-5 gap-1 p-1.5 rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl z-50 w-44"
+        >
+          {QUICK_EMOJIS.map((em) => (
+            <button
+              key={em}
+              type="button"
+              onClick={() => {
+                onInsertEmoji(em);
+                setEmojiOpen(false);
+              }}
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-sm hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const CommentImageDraftStrip: React.FC<{
+  images: string[];
+  onRemove: (idx: number) => void;
+}> = ({ images, onRemove }) => {
+  if (images.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5 mb-2">
+      {images.map((src, idx) => (
+        <div key={idx} className="relative group/img w-12 h-12 rounded-md overflow-hidden border border-white/15">
+          <img src={src} alt="" className="w-full h-full object-cover" />
+          <button
+            type="button"
+            onClick={() => onRemove(idx)}
+            className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/75 text-white hover:bg-red-600 cursor-pointer"
+          >
+            <X className="w-2.5 h-2.5" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+export const CommentImageList: React.FC<{ images?: string[] }> = ({ images }) => {
+  if (!images || images.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5 mt-1.5 mb-2">
+      {images.map((src, idx) => (
+        <a
+          key={idx}
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="block w-full max-w-[120px] max-h-24 rounded-md overflow-hidden border border-white/10 hover:border-blue-400 transition-colors"
+        >
+          <img src={src} alt="" className="w-full h-full object-cover" />
+        </a>
+      ))}
+    </div>
+  );
+};
+
+const REACTION_EMOJIS = ['👍', '❤️', '🔥', '🎉', '✅', '👀', '😂', '🚀'];
+
+export const CommentReactionsBar: React.FC<{
+  reactions?: Record<string, string[]>;
+  currentUserName?: string;
+  onToggleReaction: (emoji: string) => void;
+}> = ({ reactions = {}, currentUserName = '', onToggleReaction }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const me = currentUserName.trim().toLowerCase();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const entries = Object.entries(reactions).filter(([, users]) => users.length > 0);
+
+  return (
+    <div ref={wrapRef} className="relative flex flex-wrap items-center gap-1 mb-2">
+      {entries.map(([emoji, users]) => {
+        const reacted = me ? users.some((u) => u.trim().toLowerCase() === me) : false;
+        return (
+          <button
+            key={emoji}
+            type="button"
+            title={users.join(', ')}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleReaction(emoji);
+            }}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] border cursor-pointer transition-colors ${
+              reacted
+                ? 'bg-blue-500/20 border-blue-500/60 text-blue-200'
+                : 'bg-white/[0.06] border-white/10 text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            <span>{emoji}</span>
+            <span className="font-mono text-[10px]">{users.length}</span>
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        title="Agregar reacción"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="inline-flex items-center justify-center w-6 h-5 rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+      >
+        <SmilePlus className="w-3 h-3" />
+      </button>
+      {open && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="wc-popover-in absolute bottom-full left-0 mb-1.5 flex items-center gap-0.5 p-1 rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl z-50"
+        >
+          {REACTION_EMOJIS.map((em) => (
+            <button
+              key={em}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleReaction(em);
+                setOpen(false);
+              }}
+              className="w-6 h-6 flex items-center justify-center rounded-md text-xs hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export function toggleCommentReaction(
+  reactions: Record<string, string[]> | undefined,
+  emoji: string,
+  userName: string,
+): Record<string, string[]> {
+  const cleanUser = userName.trim() || 'Anónimo';
+  const next: Record<string, string[]> = { ...(reactions || {}) };
+  const list = [...(next[emoji] || [])];
+  const idx = list.findIndex((u) => u.trim().toLowerCase() === cleanUser.toLowerCase());
+  if (idx >= 0) {
+    list.splice(idx, 1);
+  } else {
+    list.push(cleanUser);
+  }
+  if (list.length === 0) {
+    delete next[emoji];
+  } else {
+    next[emoji] = list;
+  }
+  return next;
+}

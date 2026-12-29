@@ -2543,7 +2543,14 @@ export default function App() {
     setDraftPin({ frameId, x, y, width, height, viewport, scrollX, scrollY });
   }, []);
 
-  const handleSubmitDraftComment = useCallback((text: string, tag?: CommentTag) => {
+  const handleUpdateDraftPin = useCallback(
+    (patch: { x?: number; y?: number; width?: number; height?: number }) => {
+      setDraftPin((prev) => (prev ? { ...prev, ...patch } : prev));
+    },
+    [],
+  );
+
+  const handleSubmitDraftComment = useCallback((text: string, tag?: CommentTag, images?: string[]) => {
     const dp = draftPinRef.current;
     const proj = projectRef.current;
     if (!dp || !proj) return;
@@ -2560,6 +2567,7 @@ export default function App() {
       author: userNameRef.current,
       color: userColorRef.current,
       text,
+      images: images && images.length > 0 ? images : undefined,
       tag,
       resolved: false,
       createdAt: new Date().toISOString(),
@@ -2574,7 +2582,7 @@ export default function App() {
     setTool('select');
   }, [sendWs, persistAtomicOp]);
 
-  const handleReplyComment = useCallback((commentId: string, text: string) => {
+  const handleReplyComment = useCallback((commentId: string, text: string, images?: string[]) => {
     const proj = projectRef.current;
     if (!proj) return;
     const target = proj.comments.find((c) => c.id === commentId);
@@ -2584,6 +2592,7 @@ export default function App() {
       author: userNameRef.current,
       color: userColorRef.current,
       text,
+      images: images && images.length > 0 ? images : undefined,
       createdAt: new Date().toISOString(),
     };
     const updated: CommentThread = {
@@ -3488,6 +3497,7 @@ export default function App() {
                 onToggleSeparateViews={handleToggleFrameViews}
                 onSelectComment={setActiveCommentId}
                 onCreateDraftPin={handleCreateDraftPin}
+                onUpdateDraftPin={handleUpdateDraftPin}
                 onSubmitDraftComment={handleSubmitDraftComment}
                 onCancelDraft={handleCancelDraft}
                 onReplyComment={handleReplyComment}
@@ -3527,6 +3537,7 @@ export default function App() {
               onUpdateComment={handleUpdateComment}
               onReassignComment={handleReassignComment}
               onSubmitDraftComment={handleSubmitDraftComment}
+              onUpdateDraftPin={handleUpdateDraftPin}
               onCancelDraft={handleCancelDraft}
               onReplyComment={handleReplyComment}
               onToggleResolveComment={handleToggleResolve}

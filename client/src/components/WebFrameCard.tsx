@@ -14,15 +14,21 @@ import {
   Trash2,
   MessageSquare,
   Check,
+  Pencil,
   Send,
   X,
   CopyPlus,
 } from 'lucide-react';
 import {
+  CommentImageDraftStrip,
+  CommentImageList,
+  CommentReactionsBar,
+  CommentRichToolbar,
   MentionDropdown,
   applyMentionSelection,
   getActiveMentionQuery,
   renderTextWithMentions,
+  toggleCommentReaction,
   useDraftStorage,
 } from './MentionHelpers';
 import { FrameExportMenu } from './FrameExportMenu';
@@ -93,9 +99,10 @@ interface WebFrameCardProps {
     scrollX?: number,
     scrollY?: number,
   ) => void;
-  onSubmitDraftComment: (text: string, tag?: CommentTag) => void;
+  onSubmitDraftComment: (text: string, tag?: CommentTag, images?: string[]) => void;
+  onUpdateDraftPin?: (patch: { x?: number; y?: number; width?: number; height?: number }) => void;
   onCancelDraft: () => void;
-  onReplyComment: (commentId: string, text: string) => void;
+  onReplyComment: (commentId: string, text: string, images?: string[]) => void;
   onToggleResolveComment: (commentId: string) => void;
   onDeleteComment?: (commentId: string) => void;
   currentUserName?: string;
@@ -140,6 +147,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onSelectComment,
   onCreateDraftPin,
   onSubmitDraftComment,
+  onUpdateDraftPin,
   onCancelDraft,
   onReplyComment,
   onToggleResolveComment,
@@ -185,12 +193,19 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState<'main' | 'mobile' | null>(null);
   const [draftTag, setDraftTag] = useState<CommentTag | undefined>(undefined);
+  const [draftImages, setDraftImages] = useState<string[]>([]);
+  const [replyImages, setReplyImages] = useState<string[]>([]);
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
   React.useEffect(() => {
     setPopoverOffsets({});
+    setReplyImages([]);
+    setEditingCommentId(null);
+    setEditingText('');
   }, [activeCommentId]);
   const handlePopoverDragStart = (
     commentId: string,
@@ -590,7 +605,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const handleRegionResizePointerDown = (
     comment: CommentThread,
     corner: 'nw' | 'ne' | 'sw' | 'se',
-    e: React.PointerEvent<HTMLDivElement>,
+    e: React.PointerEvent<HTMLElement>,
   ) => {
     e.stopPropagation();
     e.preventDefault();
@@ -652,6 +667,59 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       }
     };
 
+    targetEl.addEventListener('pointermove', onMove);
+    targetEl.addEventListener('pointerup', cleanup);
+    targetEl.addEventListener('pointercancel', cleanup);
+  };
+
+  const handleDraftResizePointerDown = (
+    corner: 'nw' | 'ne' | 'sw' | 'se',
+    e: React.PointerEvent<HTMLElement>,
+  ) => {
+    if (!draftPin || !draftPin.width || !draftPin.height || !onUpdateDraftPin) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const targetEl = e.currentTarget;
+    targetEl.setPointerCapture(e.pointerId);
+    document.documentElement.dataset.resizing =
+      corner === 'nw' || corner === 'se' ? 'nwse' : 'nesw';
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = draftPin.x;
+    const origY = draftPin.y;
+    const origW = draftPin.width;
+    const origH = draftPin.height;
+    const minSize = 24;
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.round((ev.clientX - startX) / zoom);
+      const dy = Math.round((ev.clientY - startY) / zoom);
+      let nextX = origX;
+      let nextY = origY;
+      let nextW = origW;
+      let nextH = origH;
+      if (corner.includes('e')) nextW = Math.max(minSize, origW + dx);
+      if (corner.includes('s')) nextH = Math.max(minSize, origH + dy);
+      if (corner.includes('w')) {
+        const clamped = Math.min(dx, origW - minSize);
+        nextX = origX + clamped;
+        nextW = origW - clamped;
+      }
+      if (corner.includes('n')) {
+        const clamped = Math.min(dy, origH - minSize);
+        nextY = origY + clamped;
+        nextH = origH - clamped;
+      }
+      onUpdateDraftPin({ x: nextX, y: nextY, width: nextW, height: nextH });
+    };
+    const cleanup = () => {
+      delete document.documentElement.dataset.resizing;
+      targetEl.removeEventListener('pointermove', onMove);
+      targetEl.removeEventListener('pointerup', cleanup);
+      targetEl.removeEventListener('pointercancel', cleanup);
+      if (targetEl.hasPointerCapture(e.pointerId)) {
+        targetEl.releasePointerCapture(e.pointerId);
+      }
+    };
     targetEl.addEventListener('pointermove', onMove);
     targetEl.addEventListener('pointerup', cleanup);
     targetEl.addEventListener('pointercancel', cleanup);
@@ -2113,8 +2181,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             <React.Fragment key={comment.id}>
               {hasRegion && !regionOutOfView && (isActive || hoveredCommentId === comment.id) && (
                 <div
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isActive) onSelectComment(comment.id);
+                  }}
                   className={`absolute z-10 rounded-md border-2 transition-opacity ${
                     comment.resolved
                       ? 'opacity-30 border-zinc-400 bg-zinc-500/10 cursor-pointer'
@@ -2133,14 +2203,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 >
                   {isActive && !comment.resolved && (
                     <>
-                      <div
-                        onPointerDown={(e) =>
-                          handleRegionResizePointerDown(comment, 'nw', e)
-                        }
-                        title="Redimensionar recuadro"
-                        className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 cursor-nwse-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
-                        style={{ borderColor: comment.color }}
-                      />
                       <div
                         onPointerDown={(e) =>
                           handleRegionResizePointerDown(comment, 'ne', e)
@@ -2175,16 +2237,28 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
-              {/* Pin bubble (draggable to move pin + region box) */}
+              {/* Pin bubble (resizes region box from top-left when active) */}
               <button
                 type="button"
                 onMouseEnter={() => setHoveredCommentId(comment.id)}
                 onMouseLeave={() =>
                   setHoveredCommentId((id) => (id === comment.id ? null : id))
                 }
-                onPointerDown={(e) => handleRegionMovePointerDown(comment, isActive, e)}
+                onPointerDown={(e) => {
+                  if (hasRegion && !comment.resolved) {
+                    if (!isActive) onSelectComment(comment.id);
+                    handleRegionResizePointerDown(comment, 'nw', e);
+                  } else {
+                    e.stopPropagation();
+                    onSelectComment(comment.id);
+                  }
+                }}
                 className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none shadow-lg border-2 text-xs font-bold transition-transform hover:scale-110 ${
-                  comment.resolved ? '' : ''
+                  comment.resolved
+                    ? 'cursor-pointer'
+                    : hasRegion
+                      ? 'cursor-nwse-resize'
+                      : 'cursor-pointer'
                 } ${
                   comment.resolved
                     ? 'bg-zinc-700 border-zinc-400 text-zinc-300 opacity-70'
@@ -2257,6 +2331,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                       <span className="text-xs font-semibold text-white">
                         {comment.author}
                       </span>
+                      {comment.editedAt && (
+                        <span className="text-[10px] italic text-zinc-400">
+                          {t.editedLabel}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-1">
                       <button
@@ -2271,7 +2350,20 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                       >
                         <Check className="w-3.5 h-3.5" />
                       </button>
-                      {onDeleteComment && (!currentUserName || comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
+                      {Boolean(currentUserName && comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
+                        <button
+                          type="button"
+                          title={t.editComment}
+                          onClick={() => {
+                            setEditingCommentId(comment.id);
+                            setEditingText(comment.text);
+                          }}
+                          className="p-1 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onDeleteComment && Boolean(currentUserName && comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
                         <button
                           type="button"
                           title={t.deleteComment}
@@ -2292,9 +2384,79 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     </div>
                   </div>
 
-                  <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
-                    {renderTextWithMentions(comment.text)}
-                  </p>
+                  {editingCommentId === comment.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const next = editingText.trim();
+                        if (!next && !(comment.images && comment.images.length > 0)) return;
+                        if (next !== comment.text) {
+                          onUpdateComment({
+                            ...comment,
+                            text: next,
+                            editedAt: new Date().toISOString(),
+                          });
+                        }
+                        setEditingCommentId(null);
+                      }}
+                      className="mb-2.5 space-y-1.5"
+                    >
+                      <textarea
+                        autoFocus
+                        rows={2}
+                        value={editingText}
+                        onChange={(e) => setEditingText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setEditingCommentId(null);
+                          } else if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            const next = editingText.trim();
+                            if (next !== comment.text && (next || (comment.images && comment.images.length > 0))) {
+                              onUpdateComment({
+                                ...comment,
+                                text: next,
+                                editedAt: new Date().toISOString(),
+                              });
+                            }
+                            setEditingCommentId(null);
+                          }
+                        }}
+                        className="w-full bg-black/40 border border-blue-500/70 rounded-lg p-2 text-xs text-white focus:outline-none resize-none"
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingCommentId(null)}
+                          className="px-2 py-0.5 rounded text-[11px] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                        >
+                          {t.cancel}
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-2.5 py-0.5 rounded text-[11px] font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                        >
+                          {t.saveProfile}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
+                      {renderTextWithMentions(comment.text)}
+                    </p>
+                  )}
+                  <CommentImageList images={comment.images} />
+                  <CommentReactionsBar
+                    reactions={comment.reactions}
+                    currentUserName={currentUserName}
+                    onToggleReaction={(emoji) =>
+                      onUpdateComment({
+                        ...comment,
+                        reactions: toggleCommentReaction(comment.reactions, emoji, currentUserName || ''),
+                      })
+                    }
+                  />
 
                   {comment.replies.length > 0 && (
                     <div className="space-y-2 border-t border-white/10 pt-2 mb-2.5 max-h-36 overflow-y-auto">
@@ -2309,6 +2471,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                           <span className="text-zinc-300">
                             {renderTextWithMentions(r.text)}
                           </span>
+                          <CommentImageList images={r.images} />
                         </div>
                       ))}
                     </div>
@@ -2322,28 +2485,42 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     }
                   />
 
+                  <CommentImageDraftStrip
+                    images={replyImages}
+                    onRemove={(idx) => setReplyImages((prev) => prev.filter((_, i) => i !== idx))}
+                  />
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!replyText.trim()) return;
-                      onReplyComment(comment.id, replyText.trim());
+                      if (!replyText.trim() && replyImages.length === 0) return;
+                      onReplyComment(comment.id, replyText.trim(), replyImages);
                       clearReplyText();
+                      setReplyImages([]);
                     }}
-                    className="flex items-center gap-1.5"
+                    className="space-y-1.5"
                   >
-                    <input
-                      type="text"
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder={t.replyPlaceholder}
-                      className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder={t.replyPlaceholder}
+                        className="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                      />
+                      <button
+                        type="submit"
+                        className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <CommentRichToolbar
+                      onInsertEmoji={(em) => setReplyText(`${replyText}${em}`)}
+                      onAddImage={(url) => setReplyImages((prev) => [...prev, url])}
+                      onInsertMention={() =>
+                        setReplyText(replyText && !replyText.endsWith(' ') ? `${replyText} @` : `${replyText}@`)
+                      }
                     />
-                    <button
-                      type="submit"
-                      className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                    </button>
                   </form>
                 </div>
                 );
@@ -2358,14 +2535,30 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           <>
             {draftPin.width && draftPin.height && (
               <div
-                className="absolute z-20 pointer-events-none border-2 border-blue-500 bg-blue-500/15 rounded-md"
+                className="absolute z-20 border-2 border-blue-500 bg-blue-500/15 rounded-md pointer-events-none"
                 style={{
                   left: draftPin.x,
                   top: draftPin.y,
                   width: draftPin.width,
                   height: draftPin.height,
                 }}
-              />
+              >
+                <div
+                  onPointerDown={(e) => handleDraftResizePointerDown('ne', e)}
+                  title="Redimensionar recuadro"
+                  className="pointer-events-auto absolute -right-1.5 -top-1.5 w-3 h-3 rounded-xs bg-white border-2 border-blue-500 cursor-nesw-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
+                />
+                <div
+                  onPointerDown={(e) => handleDraftResizePointerDown('sw', e)}
+                  title="Redimensionar recuadro"
+                  className="pointer-events-auto absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 border-blue-500 cursor-nesw-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
+                />
+                <div
+                  onPointerDown={(e) => handleDraftResizePointerDown('se', e)}
+                  title="Redimensionar recuadro"
+                  className="pointer-events-auto absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-xs bg-white border-2 border-blue-500 cursor-nwse-resize z-20 transition-transform duration-150 hover:scale-125 hover:shadow-[0_0_0_3px_rgba(96,165,250,0.4)]"
+                />
+              </div>
             )}
             <div
               className="absolute z-30"
@@ -2373,16 +2566,26 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
             >
-            <div className="-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none bg-blue-500 border-2 border-white shadow-lg">
+            <div
+              onPointerDown={(e) => {
+                if (draftPin.width && draftPin.height) {
+                  handleDraftResizePointerDown('nw', e);
+                }
+              }}
+              className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none bg-blue-500 border-2 border-white shadow-lg ${
+                draftPin.width && draftPin.height ? 'cursor-nwse-resize' : ''
+              }`}
+            >
               <MessageSquare className="w-3.5 h-3.5 text-white" />
             </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!draftText.trim()) return;
-                onSubmitDraftComment(draftText.trim(), draftTag);
+                if (!draftText.trim() && draftImages.length === 0) return;
+                onSubmitDraftComment(draftText.trim(), draftTag, draftImages);
                 clearDraftText();
                 setDraftTag(undefined);
+                setDraftImages([]);
               }}
               style={{
                 left: draftPin.width ? draftPin.width + 14 : 22,
@@ -2410,35 +2613,51 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     e.preventDefault();
                     clearDraftText();
                     setDraftTag(undefined);
+                    setDraftImages([]);
                     onCancelDraft();
                   } else if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (draftText.trim()) {
-                      onSubmitDraftComment(draftText.trim(), draftTag);
+                    if (draftText.trim() || draftImages.length > 0) {
+                      onSubmitDraftComment(draftText.trim(), draftTag, draftImages);
                       clearDraftText();
                       setDraftTag(undefined);
+                      setDraftImages([]);
                     }
                   }
                 }}
               />
-              <div className="flex justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearDraftText();
-                    setDraftTag(undefined);
-                    onCancelDraft();
-                  }}
-                  className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-3 py-1 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white"
-                >
-                  Publicar
-                </button>
+              <CommentImageDraftStrip
+                images={draftImages}
+                onRemove={(idx) => setDraftImages((prev) => prev.filter((_, i) => i !== idx))}
+              />
+              <div className="flex items-center justify-between gap-1.5">
+                <CommentRichToolbar
+                  onInsertEmoji={(em) => setDraftText(`${draftText}${em}`)}
+                  onAddImage={(url) => setDraftImages((prev) => [...prev, url])}
+                  onInsertMention={() =>
+                    setDraftText(draftText && !draftText.endsWith(' ') ? `${draftText} @` : `${draftText}@`)
+                  }
+                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearDraftText();
+                      setDraftTag(undefined);
+                      setDraftImages([]);
+                      onCancelDraft();
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3 py-1 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                  >
+                    Publicar
+                  </button>
+                </div>
               </div>
             </form>
           </div>

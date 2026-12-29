@@ -48,6 +48,8 @@ const TRANSLATIONS = {
     markResolved: 'Mark as resolved',
     reopenComment: 'Reopen comment',
     deleteComment: 'Delete comment',
+    editComment: 'Edit comment',
+    editedLabel: 'Edited',
     collapseComments: 'Collapse comments panel',
     // Bottom Toolbar
     toolSelect: 'Move / Select (V)',
@@ -216,6 +218,8 @@ const TRANSLATIONS = {
     markResolved: 'Marcar como resuelto',
     reopenComment: 'Reabrir comentario',
     deleteComment: 'Eliminar comentario',
+    editComment: 'Editar comentario',
+    editedLabel: 'Editado',
     collapseComments: 'Contraer panel de comentarios',
     // Bottom Toolbar
     toolSelect: 'Mover / Seleccionar (V)',

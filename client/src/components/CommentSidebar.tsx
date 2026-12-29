@@ -11,6 +11,7 @@ import type { CommentThread, WebFrame } from '../types';
 import { useI18n } from '../i18n';
 import { ShareMenu, type ShareSelectionTarget } from './ShareMenu';
 import { useDelayedClose } from '../hooks/useDelayedClose';
+import { CommentImageList } from './MentionHelpers';
 
 interface CommentSidebarProps {
   comments: CommentThread[];
@@ -312,6 +313,11 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                     <span className="text-xs font-semibold text-zinc-100 truncate">
                       {comment.author}
                     </span>
+                    {comment.editedAt && (
+                      <span className="text-[10px] italic text-zinc-500 shrink-0">
+                        {t.editedLabel}
+                      </span>
+                    )}
                   </div>
                   <div
                     className="flex items-center gap-0.5 shrink-0"
@@ -359,6 +365,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                 <p className="text-xs text-zinc-200 line-clamp-3 leading-relaxed">
                   {comment.text}
                 </p>
+                <CommentImageList images={comment.images} />
 
                 {comment.replies.length > 0 && (
                   <div className="mt-1.5 text-[10px] text-zinc-500">

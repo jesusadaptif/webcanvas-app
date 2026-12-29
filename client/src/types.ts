@@ -33,6 +33,7 @@ export interface CommentReply {
   author: string;
   color: string;
   text: string;
+  images?: string[];
   createdAt: string;
 }
 
@@ -83,9 +84,12 @@ export interface CommentThread {
   author: string;
   color: string;
   text: string;
+  images?: string[];
   tag?: CommentTag;
   resolved: boolean;
   createdAt: string;
+  editedAt?: string;
+  reactions?: Record<string, string[]>;
   replies: CommentReply[];
 }
 
