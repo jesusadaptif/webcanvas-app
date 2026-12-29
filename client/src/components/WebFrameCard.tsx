@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { toJpeg } from 'html-to-image';
 import {
   ArrowLeft,
   ArrowRight,
@@ -218,8 +219,18 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
-  const iframeInteractive = isSelected && !isDraggingFrame && tool !== 'hand' && (!isInGroup || isParentGroupSelected);
   const allowIndividualHover = !isInGroup || isParentGroupSelected;
+  const [isEntered, setIsEntered] = useState(false);
+
+  React.useEffect(() => {
+    if (isInGroup || !isSelected || !allowIndividualHover || tool !== 'select') {
+      setIsEntered(false);
+    }
+  }, [isInGroup, isSelected, allowIndividualHover, tool]);
+
+  const iframeInteractive = isInGroup
+    ? isSelected && !isDraggingFrame && tool !== 'hand' && isParentGroupSelected
+    : isEntered && isSelected && !isDraggingFrame && tool !== 'hand';
   const [history, setHistory] = useState<string[]>([frame.url]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [iframeNavCount, setIframeNavCount] = useState(0);
@@ -234,8 +245,59 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [mobileScroll, setMobileScroll] = useState({ x: 0, y: 0 });
 
   const mainIframeRef = React.useRef<HTMLIFrameElement | null>(null);
-  const mobileLayerIframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const mobileIframeRef = React.useRef<HTMLIFrameElement>(null);
+  const bpSnapshotsRef = React.useRef<Partial<Record<'desktop' | 'tablet' | 'mobile', string>>>({});
+  const snapshotOverlayRef = React.useRef<HTMLImageElement | null>(null);
+  const snapshotHideTimerRef = React.useRef<number | null>(null);
+  const snapshotCaptureTimerRef = React.useRef<number | null>(null);
+
+  const getBreakpointKey = (w: number): 'desktop' | 'tablet' | 'mobile' =>
+    w < 640 ? 'mobile' : w < 1024 ? 'tablet' : 'desktop';
+
+  const captureBreakpointSnapshot = React.useCallback((widthForBp: number) => {
+    const iframe = mainIframeRef.current;
+    if (!iframe || frame.url === 'image://local' || frame.screenshotUrl || frame.hasMobile) return;
+    let doc: Document | null = null;
+    try {
+      doc = iframe.contentDocument;
+    } catch {
+      return;
+    }
+    if (!doc?.body) return;
+    const bp = getBreakpointKey(widthForBp);
+    const w = iframe.clientWidth || widthForBp;
+    const h = iframe.clientHeight || frame.height;
+    const runCapture = () => {
+      toJpeg(doc!.documentElement, {
+        quality: 0.6,
+        pixelRatio: 0.75,
+        width: w,
+        height: h,
+        cacheBust: false,
+        skipFonts: true,
+        backgroundColor: '#18181b',
+      })
+        .then((dataUrl) => {
+          if (dataUrl) bpSnapshotsRef.current[bp] = dataUrl;
+        })
+        .catch(() => {
+          // Ignore cross-origin or canvas-taint snapshot failures
+        });
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(runCapture, { timeout: 1500 });
+    } else {
+      window.setTimeout(runCapture, 120);
+    }
+  }, [frame.url, frame.screenshotUrl, frame.hasMobile, frame.height]);
+
+  React.useEffect(() => {
+    return () => {
+      if (snapshotHideTimerRef.current !== null) window.clearTimeout(snapshotHideTimerRef.current);
+      if (snapshotCaptureTimerRef.current !== null) window.clearTimeout(snapshotCaptureTimerRef.current);
+    };
+  }, []);
   const frameContainerRef = React.useRef<HTMLDivElement>(null);
   const mobileBoxRef = React.useRef<HTMLDivElement>(null);
   const wheelTimerRef = React.useRef<number | null>(null);
@@ -838,6 +900,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     // Capture DOM nodes once for zero-rerender 60fps direct DOM resizing
     const rootEl = document.querySelector(`[data-frame-id="${frame.id}"]`) as HTMLElement | null;
     const barEl = document.querySelector(`[data-frame-bar="${frame.id}"]`) as HTMLElement | null;
+    const ringEl = document.querySelector(`[data-frame-ring="${frame.id}"]`) as HTMLElement | null;
     const outerEl = document.querySelector(`[data-frame-outer="${frame.id}"]`) as HTMLElement | null;
     const innerEl = document.querySelector(`[data-frame-inner="${frame.id}"]`) as HTMLElement | null;
     const viewportEl = document.querySelector(`[data-frame-viewport="${frame.id}"]`) as HTMLElement | null;
@@ -859,10 +922,22 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       : [];
 
     const origBottom = frame.hasMobile ? Math.max(origH, mobileH) + containerPad : origH;
-    const mobileLayerEl = mobileLayerIframeRef.current;
-    const mainLayerEl = mainIframeRef.current;
-    const canSwapMobileLayer =
-      Boolean(mobileLayerEl && mainLayerEl) && !isImageFrame && !frame.hasMobile;
+    const iframeDoc = (() => {
+      try {
+        return mainIframeRef.current?.contentDocument || null;
+      } catch {
+        return null;
+      }
+    })();
+    if (iframeDoc && !iframeDoc.getElementById('wc-resize-perf')) {
+      const style = iframeDoc.createElement('style');
+      style.id = 'wc-resize-perf';
+      style.textContent =
+        'html.wc-resizing *, html.wc-resizing *::before, html.wc-resizing *::after { transition: none !important; }';
+      iframeDoc.head?.appendChild(style);
+    }
+    iframeDoc?.documentElement?.classList.add('wc-resizing');
+    let lastBp = origW < 640 ? 0 : origW < 768 ? 1 : origW < 1024 ? 2 : 3;
 
     const flushResize = () => {
       rafId = null;
@@ -873,6 +948,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       const newOuterH = frame.hasMobile ? Math.max(latestH, mobileH) + containerPad : latestH;
 
       if (rootEl) rootEl.style.width = `${newTotalW}px`;
+      if (ringEl) ringEl.style.width = `${newTotalW}px`;
       if (barEl) barEl.style.width = `${latestW}px`;
       if (outerEl) {
         outerEl.style.width = `${newTotalW}px`;
@@ -886,15 +962,27 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       if (badgeEl) {
         badgeEl.textContent = `${latestW} × ${latestH}`;
       }
-      // Instant 0ms swap to pre-rendered mobile iframe when crossing < 640px
-      if (canSwapMobileLayer && mobileLayerEl && mainLayerEl) {
-        const showMobile = latestW < 640;
-        mainLayerEl.style.opacity = showMobile ? '0' : '1';
-        mainLayerEl.style.visibility = showMobile ? 'hidden' : 'visible';
-        mainLayerEl.style.zIndex = showMobile ? '0' : '2';
-        mobileLayerEl.style.opacity = showMobile ? '1' : '0';
-        mobileLayerEl.style.visibility = showMobile ? 'visible' : 'hidden';
-        mobileLayerEl.style.zIndex = showMobile ? '2' : '0';
+      const nextBp = latestW < 640 ? 0 : latestW < 1024 ? 1 : 3;
+      const snapKey = getBreakpointKey(latestW);
+      const snapEl = snapshotOverlayRef.current;
+      const cachedSnap = bpSnapshotsRef.current[snapKey];
+      if (snapEl && cachedSnap) {
+        if (snapEl.getAttribute('src') !== cachedSnap) {
+          snapEl.setAttribute('src', cachedSnap);
+        }
+        snapEl.style.opacity = '1';
+        snapEl.style.visibility = 'visible';
+      } else if (snapEl) {
+        snapEl.style.opacity = '0';
+        snapEl.style.visibility = 'hidden';
+      }
+      if (nextBp !== lastBp) {
+        lastBp = nextBp;
+        try {
+          mainIframeRef.current?.contentWindow?.dispatchEvent(new Event('resize'));
+        } catch {
+          // Cross-origin iframe
+        }
       }
       if (groupBoxEl && groupOrigW > 0) {
         groupBoxEl.style.width = `${Math.max(100, groupOrigW + dw)}px`;
@@ -932,6 +1020,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         window.cancelAnimationFrame(rafId);
       }
       setIsResizing(false);
+      iframeDoc?.documentElement?.classList.remove('wc-resizing');
       delete document.documentElement.dataset.resizing;
       if (latestW !== origW || latestH !== origH) {
         onUpdateFrame({
@@ -940,6 +1029,18 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
           width: latestW,
           height: latestH,
         });
+        if (snapshotHideTimerRef.current !== null) window.clearTimeout(snapshotHideTimerRef.current);
+        snapshotHideTimerRef.current = window.setTimeout(() => {
+          const snapEl = snapshotOverlayRef.current;
+          if (snapEl) {
+            snapEl.style.opacity = '0';
+            snapEl.style.visibility = 'hidden';
+          }
+          captureBreakpointSnapshot(latestW);
+        }, 200);
+      } else if (snapshotOverlayRef.current) {
+        snapshotOverlayRef.current.style.opacity = '0';
+        snapshotOverlayRef.current.style.visibility = 'hidden';
       }
     };
 
@@ -1148,6 +1249,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
       } catch {
         // Cross-origin iframe
       }
+      if (snapshotCaptureTimerRef.current !== null) {
+        window.clearTimeout(snapshotCaptureTimerRef.current);
+      }
+      snapshotCaptureTimerRef.current = window.setTimeout(() => {
+        captureBreakpointSnapshot(dims.width);
+      }, 450);
     });
   };
 
@@ -1305,7 +1412,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
         </div>
       )}
       <div
-        className={`relative rounded-2xl transition-[box-shadow,border-color] duration-150 ${
+        data-frame-ring={frame.id}
+        className={`relative rounded-2xl ${
+          isResizing ? '' : 'transition-[box-shadow,border-color] duration-150'
+        } ${
           frame.hasMobile
             ? `border-2 ${
                 isSelected || isResizing
@@ -1321,7 +1431,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             : isPreSelected || isDropTarget
               ? 'ring-2 ring-blue-400 shadow-[0_0_0_4px_rgba(96,165,250,0.28)]'
               : (isSelected || isResizing) && !frame.hasMobile
-                ? 'ring-2 ring-blue-400 shadow-[0_0_28px_5px_rgba(59,130,246,0.52)]'
+                ? isEntered
+                  ? 'ring-2 ring-blue-300 shadow-[0_0_32px_6px_rgba(59,130,246,0.68)]'
+                  : 'ring-2 ring-blue-400 shadow-[0_0_28px_5px_rgba(59,130,246,0.52)]'
                 : !frame.hasMobile && allowIndividualHover
                   ? 'ring-1 ring-white/15 hover:ring-4 hover:ring-blue-400/90'
                   : !frame.hasMobile
@@ -1853,63 +1965,44 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 </div>
               </div>
             ) : (
-              <>
-                <iframe
-                  ref={mainIframeRef}
-                  key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
-                  src={iframeSrc}
-                  title={frame.title}
-                  onLoad={() => handleIframeLoad(mainIframeRef.current)}
-                  onError={() => setEmbedBlocked(true)}
-                  style={{
-                    position: 'relative',
-                    pointerEvents:
-                      iframeInteractive && !isResizing && (frame.width >= 640 || frame.hasMobile)
-                        ? 'auto'
-                        : 'none',
-                    width: '100%',
-                    height: '100%',
-                    opacity: frame.width < 640 && !frame.hasMobile && !isImageFrame ? 0 : 1,
-                    visibility:
-                      frame.width < 640 && !frame.hasMobile && !isImageFrame ? 'hidden' : 'visible',
-                    zIndex: frame.width < 640 && !frame.hasMobile && !isImageFrame ? 0 : 2,
-                  }}
-                  className="border-0 bg-[#18181b] shrink-0"
-                  sandbox={
-                    frame.useProxy
-                      ? 'allow-scripts allow-same-origin allow-forms allow-popups'
-                      : undefined
+              <iframe
+                ref={mainIframeRef}
+                key={`${frame.id}-main-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
+                src={iframeSrc}
+                title={frame.title}
+                onLoad={() => {
+                  handleIframeLoad(mainIframeRef.current);
+                  if (snapshotCaptureTimerRef.current !== null) {
+                    window.clearTimeout(snapshotCaptureTimerRef.current);
                   }
-                />
-                {!isImageFrame && !frame.hasMobile && (
-                  <iframe
-                    ref={mobileLayerIframeRef}
-                    key={`${frame.id}-prerender-mobile-${frame.url}-${frame.useProxy}-${reloadKey}-${reloadToken}`}
-                    src={iframeSrc}
-                    title={`${frame.title} (Mobile pre-rendered)`}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: '100%',
-                      minWidth: 320,
-                      maxWidth: 640,
-                      opacity: frame.width < 640 ? 1 : 0,
-                      visibility: frame.width < 640 ? 'visible' : 'hidden',
-                      zIndex: frame.width < 640 ? 2 : 0,
-                      pointerEvents:
-                        iframeInteractive && !isResizing && frame.width < 640 ? 'auto' : 'none',
-                    }}
-                    className="border-0 bg-[#18181b] shrink-0"
-                    sandbox={
-                      frame.useProxy
-                        ? 'allow-scripts allow-same-origin allow-forms allow-popups'
-                        : undefined
-                    }
-                  />
-                )}
-              </>
+                  snapshotCaptureTimerRef.current = window.setTimeout(() => {
+                    captureBreakpointSnapshot(frame.width);
+                  }, 600);
+                }}
+                onError={() => setEmbedBlocked(true)}
+                style={{
+                  pointerEvents: iframeInteractive && !isResizing ? 'auto' : 'none',
+                  width: '100%',
+                  height: '100%',
+                }}
+                className="border-0 bg-[#18181b] shrink-0"
+                sandbox={
+                  frame.useProxy
+                    ? 'allow-scripts allow-same-origin allow-forms allow-popups'
+                    : undefined
+                }
+              />
+            )}
+            {!isImageFrame && !frame.hasMobile && (
+              <img
+                ref={snapshotOverlayRef}
+                data-frame-snapshot={frame.id}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                style={{ opacity: 0, visibility: 'hidden' }}
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover object-top z-[15] select-none"
+              />
             )}
             {isResizing && (
               <div
@@ -1922,6 +2015,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
             {(tool === 'comment' || !iframeInteractive) && tool !== 'hand' && !embedBlocked && (
               <div
                 onClick={handleOverlayClick}
+                onDoubleClick={(e) => {
+                  if (!isInGroup && tool === 'select') {
+                    e.stopPropagation();
+                    if (!isSelected) onSelectFrame(frame.id, false);
+                    setIsEntered(true);
+                  }
+                }}
                 onPointerDown={handleCommentPointerDown}
                 onWheel={(e) => handleOverlayWheel('main', e)}
                 style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
@@ -1958,6 +2058,13 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               {(tool === 'comment' || !iframeInteractive) && tool !== 'hand' && (
                 <div
                   onClick={handleOverlayClick}
+                  onDoubleClick={(e) => {
+                    if (!isInGroup && tool === 'select') {
+                      e.stopPropagation();
+                      if (!isSelected) onSelectFrame(frame.id, false);
+                      setIsEntered(true);
+                    }
+                  }}
                   onPointerDown={handleCommentPointerDown}
                   onWheel={(e) => handleOverlayWheel('mobile', e)}
                   style={{ pointerEvents: wheelPassThrough ? 'none' : 'auto' }}
