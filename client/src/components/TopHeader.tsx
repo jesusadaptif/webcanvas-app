@@ -1,13 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  Check,
   Code2,
-  Copy,
-  FolderPlus,
-  HelpCircle,
   Layers,
-  Maximize2,
   Moon,
   Plus,
   Search,
@@ -15,8 +10,6 @@ import {
   Users,
   Volume2,
   VolumeX,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { getAuthorInitials, type CommentThread } from '../types';
 import { useI18n } from '../i18n';
@@ -65,7 +58,6 @@ interface TopHeaderProps {
 export const TopHeader: React.FC<TopHeaderProps> = ({
   projectId,
   projectName,
-  joinIdInput,
   userName,
   userColor,
   selfClientId,
@@ -74,7 +66,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   followingPeerId,
   copiedLink,
   shareSelectionTarget = null,
-  zoom,
   canvasTheme,
   soundEnabled,
   mentionNotifications,
@@ -82,9 +73,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   seenMentionIds,
   onChangeProjectNameLocal,
   onCommitProjectName,
-  onChangeJoinId,
-  onSubmitJoinId,
-  onCreateNewProject,
   onOpenAddModal,
   onOpenIdentityModal,
   onToggleSound,
@@ -92,11 +80,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onFocusMentionComment,
   onToggleFollowPeer,
   onCopyShareLink,
-  onZoomOut,
-  onZoomIn,
-  onFitToScreen,
   onToggleCanvasTheme,
-  onOpenShortcuts,
   onOpenQuickSearch,
   devModeOpen = false,
   onToggleDevMode,

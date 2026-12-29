@@ -1,5 +1,11 @@
 export type ViewportPreset = 'desktop' | 'tablet' | 'mobile' | 'custom';
 
+export function normalizeViewportPreset(
+  preset: ViewportPreset,
+): Exclude<ViewportPreset, 'custom'> {
+  return preset === 'custom' ? 'desktop' : preset;
+}
+
 export type CanvasTool = 'select' | 'hand' | 'comment';
 
 export interface WebFrame {

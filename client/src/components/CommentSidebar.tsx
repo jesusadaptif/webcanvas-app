@@ -1,15 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ListFilter,
+  MessageSquare,
   PanelRightClose,
   Search,
-  Share2,
   Trash2,
 } from 'lucide-react';
 import type { CommentThread, WebFrame } from '../types';
 import { useI18n } from '../i18n';
 import { ShareMenu, type ShareSelectionTarget } from './ShareMenu';
+import { useDelayedClose } from '../hooks/useDelayedClose';
 
 interface CommentSidebarProps {
   comments: CommentThread[];
@@ -17,6 +18,7 @@ interface CommentSidebarProps {
   activeCommentId: string | null;
   selectedFrameId?: string | null;
   currentUserName: string;
+  activePeers?: Array<{ clientId: string; name: string; color: string }>;
   showResolved: boolean;
   onToggleShowResolved: () => void;
   onShare?: (url?: string) => void;
@@ -46,6 +48,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   activeCommentId,
   selectedFrameId,
   currentUserName,
+  activePeers = [],
   showResolved,
   onToggleShowResolved,
   onShare,
@@ -60,7 +63,46 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [showFilterMenu, setShowFilterMenu] = useState(false);
+  const { isClosing: isClosingFilter, triggerClose: triggerFilterClose } = useDelayedClose(130);
+  const { isClosing: isClosingPanel, triggerClose: triggerPanelClose } = useDelayedClose(200);
+  const filterWrapRef = useRef<HTMLDivElement | null>(null);
   const [sortBy, setSortBy] = useState<'date' | 'replies'>('date');
+
+  const requestCollapse = useCallback(() => {
+    triggerPanelClose(onCollapse);
+  }, [triggerPanelClose, onCollapse]);
+
+  const closeFilterMenu = useCallback(() => {
+    if (!showFilterMenu) return;
+    triggerFilterClose(() => setShowFilterMenu(false));
+  }, [showFilterMenu, triggerFilterClose]);
+
+  useEffect(() => {
+    const onToggleClose = () => requestCollapse();
+    window.addEventListener('wc:close-comments', onToggleClose);
+    return () => window.removeEventListener('wc:close-comments', onToggleClose);
+  }, [requestCollapse]);
+
+  useEffect(() => {
+    if (!showFilterMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (filterWrapRef.current && !filterWrapRef.current.contains(e.target as Node)) {
+        closeFilterMenu();
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeFilterMenu();
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showFilterMenu, closeFilterMenu]);
   const [onlyMyThreads, setOnlyMyThreads] = useState(false);
   const [onlyCurrentPage, setOnlyCurrentPage] = useState(false);
 
@@ -100,18 +142,44 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
   return (
     <aside
       onPointerDown={(e) => e.stopPropagation()}
-      className="absolute top-3 right-3 bottom-3 w-72 z-30 rounded-2xl bg-[#1c1c1f]/95 border border-white/10 shadow-2xl backdrop-blur-md flex flex-col overflow-hidden"
+      className={`${isClosingPanel ? 'wc-panel-out-right' : 'wc-panel-in-right'} wc-floating-panel absolute top-3 right-3 bottom-3 w-72 z-30 flex flex-col overflow-hidden`}
     >
-      {/* Top row: Share + Collapse */}
+      {/* Top row: Collapse + live collaborators + Share */}
       <div className="px-3 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onCollapse}
-          title={t.collapseComments}
-          className="wc-btn-icon shrink-0"
-        >
-          <PanelRightClose className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={requestCollapse}
+            title={t.collapseComments}
+            className="wc-btn-icon shrink-0"
+          >
+            <PanelRightClose className="w-4 h-4" />
+          </button>
+          {activePeers.length > 0 && (
+            <div
+              title={activePeers.map((p) => p.name).join(', ')}
+              className="flex items-center gap-1.5"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <div className="flex items-center -space-x-1.5">
+                {activePeers.slice(0, 4).map((peer) => (
+                  <span
+                    key={peer.clientId}
+                    style={{ backgroundColor: peer.color }}
+                    className="wc-avatar-ring w-4 h-4 rounded-full inline-flex items-center justify-center text-[8px] font-bold text-white uppercase shrink-0"
+                  >
+                    {peer.name.slice(0, 1)}
+                  </span>
+                ))}
+                {activePeers.length > 4 && (
+                  <span className="wc-avatar-ring w-4 h-4 rounded-full bg-zinc-700 inline-flex items-center justify-center text-[8px] font-semibold text-white shrink-0">
+                    +{activePeers.length - 4}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
         {onShare && (
           <ShareMenu
             copied={copiedShare}
@@ -124,7 +192,10 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
       </div>
 
       {/* Search bar + Figma-style Filter button (matching Image 2) */}
-      <div className="relative px-2.5 py-2 border-b border-white/[0.06] flex items-center gap-1.5">
+      <div
+        ref={filterWrapRef}
+        className="relative px-2.5 py-2 border-b border-white/[0.06] flex items-center gap-1.5"
+      >
         <div className="relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -137,7 +208,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
         </div>
         <button
           type="button"
-          onClick={() => setShowFilterMenu((v) => !v)}
+          onClick={() => (showFilterMenu ? closeFilterMenu() : setShowFilterMenu(true))}
           title={t.filterComments}
           className={`p-1.5 rounded-lg border cursor-pointer shrink-0 transition-colors ${
             showFilterMenu || hasCustomFilter
@@ -149,11 +220,11 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
         </button>
 
         {showFilterMenu && (
-          <div className="absolute right-2.5 top-full mt-1.5 w-60 rounded-xl bg-[#222226] border border-white/15 shadow-2xl p-1.5 z-50 text-xs">
+          <div className={`${isClosingFilter ? 'wc-popover-out' : 'wc-popover-in'} absolute right-2.5 top-full mt-1.5 w-60 rounded-xl bg-[#222226] border border-white/15 shadow-2xl p-1.5 z-50 text-xs`}>
             <button
               type="button"
               onClick={() => setSortBy('date')}
-              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${
+              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] cursor-pointer transition-colors ${
                 sortBy === 'date'
                   ? 'bg-blue-600 text-white font-medium'
                   : 'text-zinc-200 hover:bg-white/10'
@@ -165,7 +236,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             <button
               type="button"
               onClick={() => setSortBy('replies')}
-              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${
+              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] cursor-pointer transition-colors ${
                 sortBy === 'replies'
                   ? 'bg-blue-600 text-white font-medium'
                   : 'text-zinc-200 hover:bg-white/10'
@@ -180,7 +251,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             <button
               type="button"
               onClick={onToggleShowResolved}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-zinc-200 hover:bg-white/10 cursor-pointer"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
               <Check className={`w-3.5 h-3.5 shrink-0 text-blue-400 ${showResolved ? 'opacity-100' : 'opacity-0'}`} />
               <span>{t.showResolved}</span>
@@ -188,7 +259,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             <button
               type="button"
               onClick={() => setOnlyMyThreads((v) => !v)}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-zinc-200 hover:bg-white/10 cursor-pointer"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
               <Check className={`w-3.5 h-3.5 shrink-0 text-blue-400 ${onlyMyThreads ? 'opacity-100' : 'opacity-0'}`} />
               <span>{t.onlyMyThreads}</span>
@@ -196,7 +267,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
             <button
               type="button"
               onClick={() => setOnlyCurrentPage((v) => !v)}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-zinc-200 hover:bg-white/10 cursor-pointer"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
               <Check className={`w-3.5 h-3.5 shrink-0 text-blue-400 ${onlyCurrentPage ? 'opacity-100' : 'opacity-0'}`} />
               <span>{t.onlyCurrentPage}</span>
@@ -206,21 +277,27 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
       </div>
 
       {/* Comments list */}
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+      <div className="wc-scrollbar-thin flex-1 overflow-y-auto p-2 space-y-2">
         {filtered.length === 0 ? (
-          <p className="text-xs text-zinc-500 text-center py-10 px-3">
-            {showResolved
-              ? t.noCommentsResolved
-              : t.noCommentsPending}
-          </p>
+          <div className="flex flex-col items-center justify-center gap-2 py-12 px-4 text-center">
+            <div className="w-9 h-9 rounded-full bg-white/[0.06] flex items-center justify-center text-zinc-400">
+              <MessageSquare className="w-4 h-4" />
+            </div>
+            <p className="text-xs text-zinc-500">
+              {showResolved
+                ? t.noCommentsResolved
+                : t.noCommentsPending}
+            </p>
+          </div>
         ) : (
-          filtered.map((comment) => {
+          filtered.map((comment, idx) => {
             const isActive = activeCommentId === comment.id;
             return (
               <div
                 key={comment.id}
                 onClick={() => onSelectComment(comment)}
-                className={`p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                style={{ animationDelay: `${Math.min(idx, 10) * 28}ms` }}
+                className={`wc-stagger-item p-2.5 rounded-lg border cursor-pointer transition-colors ${
                   isActive
                     ? 'bg-blue-500/15 border-blue-500/60'
                     : 'bg-white/[0.04] border-white/[0.06] hover:border-white/20'
@@ -242,7 +319,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                   >
                     <button
                       type="button"
-                      title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
+                      title={comment.resolved ? t.reopenComment : t.markResolved}
                       onClick={() => onToggleResolve(comment.id)}
                       className={`p-1 rounded-md cursor-pointer transition-colors ${
                         comment.resolved
@@ -256,7 +333,7 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                       currentUserName.trim().toLowerCase() && (
                       <button
                         type="button"
-                        title="Eliminar comentario"
+                        title={t.deleteComment}
                         onClick={() => onDeleteComment(comment.id)}
                         className="p-1 rounded-md text-zinc-500 hover:bg-red-500/20 hover:text-red-400 cursor-pointer transition-colors"
                       >

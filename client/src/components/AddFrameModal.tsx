@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Monitor, Smartphone, Tablet, X } from 'lucide-react';
 import { VIEWPORT_PRESETS, type ViewportPreset } from '../types';
 import { useI18n } from '../i18n';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface AddFrameModalProps {
   onClose: () => void;
@@ -15,6 +16,7 @@ interface AddFrameModalProps {
 
 export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) => {
   const { t } = useI18n();
+  const { isClosing, requestClose } = useModalBehavior({ onClose });
   const [url, setUrl] = useState('https://example.com');
   const [title, setTitle] = useState('');
   const [selectedPresets, setSelectedPresets] = useState<
@@ -87,18 +89,18 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+      className={`wc-modal-backdrop ${isClosing ? 'wc-backdrop-out' : 'wc-backdrop-in'}`}
+      onClick={requestClose}
     >
       <div
-        className="w-full max-w-md bg-[#252525] border border-white/15 rounded-2xl shadow-2xl p-5"
+        className={`wc-modal-card max-w-md p-5 ${isClosing ? 'wc-modal-out' : 'wc-modal-in'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
           <h3 className="wc-panel-title">{t.addWebTitle}</h3>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="wc-btn-icon"
           >
             <X className="w-4 h-4" />
@@ -174,7 +176,7 @@ export const AddFrameModal: React.FC<AddFrameModalProps> = ({ onClose, onAdd }) 
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="wc-btn-secondary"
             >
               {t.cancel}

@@ -1,38 +1,41 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Globe, MessageSquare, Search, X } from 'lucide-react';
-import { COMMENT_TAGS, type CommentThread, type WebFrame } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FolderKanban, Globe, MessageSquare, Search, X } from 'lucide-react';
+import { COMMENT_TAGS, type CommentThread, type WebFrame, type WebFrameGroup } from '../types';
 import { useI18n } from '../i18n';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface QuickSearchModalProps {
   frames: WebFrame[];
+  groups?: WebFrameGroup[];
   comments: CommentThread[];
   onSelectFrame: (frame: WebFrame) => void;
+  onSelectGroup?: (group: WebFrameGroup) => void;
   onSelectComment: (comment: CommentThread) => void;
   onClose: () => void;
 }
 
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   frames,
+  groups = [],
   comments,
   onSelectFrame,
+  onSelectGroup,
   onSelectComment,
   onClose,
 }) => {
   const { t } = useI18n();
+  const { isClosing, requestClose } = useModalBehavior({ onClose });
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const activeItemRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setSelectedIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    activeItemRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex]);
 
   const q = query.trim().toLowerCase();
 
@@ -67,12 +70,21 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     [comments, q],
   );
 
+  const matchingGroups = useMemo(
+    () =>
+      groups
+        .filter((g) => !q || g.name.toLowerCase().includes(q))
+        .slice(0, 6),
+    [groups, q],
+  );
+
   const flatResults = useMemo(
     () => [
       ...matchingFrames.map((f) => ({ kind: 'frame' as const, item: f })),
+      ...matchingGroups.map((g) => ({ kind: 'group' as const, item: g })),
       ...matchingComments.map((c) => ({ kind: 'comment' as const, item: c })),
     ],
-    [matchingFrames, matchingComments],
+    [matchingFrames, matchingGroups, matchingComments],
   );
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -89,25 +101,27 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
       if (!picked) return;
       if (picked.kind === 'frame') {
         onSelectFrame(picked.item);
+      } else if (picked.kind === 'group') {
+        onSelectGroup?.(picked.item);
       } else {
         onSelectComment(picked.item);
       }
-      onClose();
+      requestClose();
     }
   };
 
   const getFrameTitle = (frameId: string) =>
     frameId === 'canvas'
-      ? 'Canvas libre'
-      : frames.find((f) => f.id === frameId)?.title || 'Page';
+      ? t.freeCanvas
+      : frames.find((f) => f.id === frameId)?.title || t.pageSingular;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
-      onClick={onClose}
+      className={`wc-modal-backdrop wc-modal-backdrop--top ${isClosing ? 'wc-backdrop-out' : 'wc-backdrop-in'}`}
+      onClick={requestClose}
     >
       <div
-        className="w-full max-w-lg bg-[#252525] border border-white/15 rounded-2xl shadow-2xl overflow-hidden text-white"
+        className={`wc-modal-card max-w-lg overflow-hidden ${isClosing ? 'wc-modal-out' : 'wc-modal-in'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 px-3.5 py-3 border-b border-white/10">
@@ -123,15 +137,15 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           />
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="wc-btn-icon"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-2 space-y-3">
-          {matchingFrames.length === 0 && matchingComments.length === 0 ? (
+        <div className="wc-scrollbar-thin max-h-96 overflow-y-auto p-2 space-y-3">
+          {matchingFrames.length === 0 && matchingGroups.length === 0 && matchingComments.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-8">
               {t.noSearchResults} "{query}".
             </p>
@@ -140,7 +154,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
               {matchingFrames.length > 0 && (
                 <div>
                   <div className="px-2 py-1 wc-section-title">
-                    Páginas ({matchingFrames.length})
+                    {t.qsPages} ({matchingFrames.length})
                   </div>
                   <div className="space-y-0.5">
                     {matchingFrames.map((f, idx) => {
@@ -148,13 +162,15 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                       return (
                       <button
                         key={f.id}
+                        ref={isActive ? activeItemRef : null}
                         type="button"
                         onMouseEnter={() => setSelectedIndex(idx)}
                         onClick={() => {
                           onSelectFrame(f);
-                          onClose();
+                          requestClose();
                         }}
-                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left cursor-pointer border ${
+                        style={{ animationDelay: `${Math.min(idx, 10) * 28}ms` }}
+                        className={`wc-stagger-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left cursor-pointer border transition-colors duration-150 ${
                           isActive
                             ? 'bg-blue-600/20 border-blue-500/40'
                             : 'border-transparent hover:bg-white/10'
@@ -176,25 +192,69 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                 </div>
               )}
 
-              {matchingComments.length > 0 && (
+              {matchingGroups.length > 0 && (
                 <div>
                   <div className="px-2 py-1 wc-section-title">
-                    Comentarios ({matchingComments.length})
+                    {t.qsGroups} ({matchingGroups.length})
                   </div>
                   <div className="space-y-0.5">
-                    {matchingComments.map((c, idx) => {
+                    {matchingGroups.map((g, idx) => {
                       const flatIdx = matchingFrames.length + idx;
                       const isActive = selectedIndex === flatIdx;
                       return (
                       <button
+                        key={g.id}
+                        ref={isActive ? activeItemRef : null}
+                        type="button"
+                        onMouseEnter={() => setSelectedIndex(flatIdx)}
+                        onClick={() => {
+                          onSelectGroup?.(g);
+                          requestClose();
+                        }}
+                        style={{ animationDelay: `${Math.min(flatIdx, 10) * 28}ms` }}
+                        className={`wc-stagger-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left cursor-pointer border transition-colors duration-150 ${
+                          isActive
+                            ? 'bg-blue-600/20 border-blue-500/40'
+                            : 'border-transparent hover:bg-white/10'
+                        }`}
+                      >
+                        <FolderKanban className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium text-white truncate">
+                            {g.name}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate">
+                            {g.frameIds.length} {g.frameIds.length === 1 ? t.pageSingular : t.pagePlural}
+                          </div>
+                        </div>
+                      </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {matchingComments.length > 0 && (
+                <div>
+                  <div className="px-2 py-1 wc-section-title">
+                    {t.qsComments} ({matchingComments.length})
+                  </div>
+                  <div className="space-y-0.5">
+                    {matchingComments.map((c, idx) => {
+                      const flatIdx = matchingFrames.length + matchingGroups.length + idx;
+                      const isActive = selectedIndex === flatIdx;
+                      return (
+                      <button
                         key={c.id}
+                        ref={isActive ? activeItemRef : null}
                         type="button"
                         onMouseEnter={() => setSelectedIndex(flatIdx)}
                         onClick={() => {
                           onSelectComment(c);
-                          onClose();
+                          requestClose();
                         }}
-                        className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left cursor-pointer border ${
+                        style={{ animationDelay: `${Math.min(flatIdx, 10) * 28}ms` }}
+                        className={`wc-stagger-item w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left cursor-pointer border transition-colors duration-150 ${
                           isActive
                             ? 'bg-blue-600/20 border-blue-500/40'
                             : 'border-transparent hover:bg-white/10'

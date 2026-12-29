@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { UserCheck, X } from 'lucide-react';
+import { useModalBehavior } from '../hooks/useModalBehavior';
+import { useI18n } from '../i18n';
 
 const PROFILE_COLORS = [
   '#3b82f6',
@@ -26,6 +28,11 @@ export const WelcomeIdentityModal: React.FC<WelcomeIdentityModalProps> = ({
   onSave,
   onClose,
 }) => {
+  const { t } = useI18n();
+  const { isClosing, requestClose } = useModalBehavior({
+    onClose: isFirstTime ? undefined : onClose,
+    closeOnEscape: !isFirstTime,
+  });
   const [name, setName] = useState(
     isFirstTime && initialName.startsWith('Invitado ') ? '' : initialName,
   );
@@ -39,11 +46,11 @@ export const WelcomeIdentityModal: React.FC<WelcomeIdentityModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={() => !isFirstTime && onClose?.()}
+      className={`wc-modal-backdrop ${isClosing ? 'wc-backdrop-out' : 'wc-backdrop-in'}`}
+      onClick={() => !isFirstTime && requestClose()}
     >
       <div
-        className="w-full max-w-sm bg-[#252525] border border-white/15 rounded-2xl shadow-2xl p-5"
+        className={`wc-modal-card max-w-sm p-5 ${isClosing ? 'wc-modal-out' : 'wc-modal-in'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-3">
@@ -55,14 +62,14 @@ export const WelcomeIdentityModal: React.FC<WelcomeIdentityModalProps> = ({
               <UserCheck className="w-4 h-4" />
             </div>
             <h3 className="text-sm font-semibold text-white">
-              {isFirstTime ? '¿Cómo te llamas?' : 'Tu perfil de colaborador'}
+              {isFirstTime ? t.wiFirstTitle : t.wiEditTitle}
             </h3>
           </div>
           {!isFirstTime && onClose && (
             <button
               type="button"
-              onClick={onClose}
-              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
+              onClick={requestClose}
+              className="wc-btn-icon"
             >
               <X className="w-4 h-4" />
             </button>
@@ -70,27 +77,27 @@ export const WelcomeIdentityModal: React.FC<WelcomeIdentityModalProps> = ({
         </div>
 
         <p className="text-xs text-zinc-400 mb-4">
-          Tu nombre y color aparecerán en tus pines de comentarios y en tu cursor en vivo.
+          {t.wiDesc}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Nombre o alias
+              {t.wiNameLabel}
             </label>
             <input
               type="text"
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej: Jesús Pérez"
+              placeholder={t.wiNamePlaceholder}
               className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
             />
           </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-2">
-              Color distintivo
+              {t.wiColorLabel}
             </label>
             <div className="flex items-center gap-2">
               {PROFILE_COLORS.map((c) => (
@@ -111,17 +118,17 @@ export const WelcomeIdentityModal: React.FC<WelcomeIdentityModalProps> = ({
             {!isFirstTime && onClose && (
               <button
                 type="button"
-                onClick={onClose}
-                className="px-3 py-2 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/10"
+                onClick={requestClose}
+                className="wc-btn-secondary"
               >
-                Cancelar
+                {t.cancel}
               </button>
             )}
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+              className="wc-btn-primary"
             >
-              {isFirstTime ? 'Entrar al proyecto' : 'Guardar perfil'}
+              {isFirstTime ? t.wiEnterBtn : t.wiSaveBtn}
             </button>
           </div>
         </form>

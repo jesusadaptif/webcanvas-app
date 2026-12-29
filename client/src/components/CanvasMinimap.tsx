@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Map as MapIcon, Minus } from 'lucide-react';
 import type { WebFrame, WebFrameGroup } from '../types';
 import { useI18n } from '../i18n';
+import { readStorage, writeStorage } from '../utils/storage';
 
 interface CanvasMinimapProps {
   frames: WebFrame[];
@@ -13,6 +14,8 @@ interface CanvasMinimapProps {
   canvasTheme?: 'dark' | 'light';
   getFrameSpan: (f: WebFrame) => { w: number; h: number };
   onPanToWorld: (worldX: number, worldY: number) => void;
+  onFocusFrame?: (frame: WebFrame) => void;
+  onFocusGroup?: (group: WebFrameGroup, enter?: boolean) => void;
 }
 
 export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
@@ -25,25 +28,30 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
   canvasTheme = 'dark',
   getFrameSpan,
   onPanToWorld,
+  onFocusFrame,
+  onFocusGroup,
 }) => {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('webcanvas_minimap_collapsed');
-      return saved === null ? true : saved === 'true';
-    } catch {
-      return true;
-    }
+    const saved = readStorage('webcanvas_minimap_collapsed');
+    return saved === null ? true : saved === 'true';
   });
 
   const setMinimapCollapsed = (next: boolean) => {
     setCollapsed(next);
-    try {
-      localStorage.setItem('webcanvas_minimap_collapsed', String(next));
-    } catch {
-      // ignore
-    }
+    writeStorage('webcanvas_minimap_collapsed', String(next));
   };
+
+  useEffect(() => {
+    if (collapsed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMinimapCollapsed(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [collapsed]);
 
   if (frames.length === 0) return null;
 
@@ -52,6 +60,10 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
   const mapW = 168;
   const mapH = 112;
   const pad = 160;
+  const GROUP_PAD_X = 24;
+  const GROUP_PAD_TOP = 60;
+  const GROUP_PAD_BOTTOM = 24;
+  const zoomPct = Math.round(zoom * 100);
 
   const viewWorldX = -pan.x / zoom;
   const viewWorldY = -pan.y / zoom;
@@ -112,15 +124,11 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
         title={t.showMap}
         aria-hidden={!collapsed}
         tabIndex={collapsed ? 0 : -1}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium cursor-pointer transition-all duration-200 ease-out origin-bottom-left ${
+        className={`wc-floating-panel flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-all duration-200 ease-out origin-bottom-left ${
           collapsed
             ? 'opacity-100 scale-100 pointer-events-auto'
             : 'opacity-0 scale-90 pointer-events-none'
-        } ${
-          isLight
-            ? 'bg-white/95 border-slate-300 text-slate-700 hover:bg-slate-50'
-            : 'bg-[#252525]/90 border-white/15 text-zinc-200 hover:bg-[#333]'
-        }`}
+        } ${isLight ? 'text-slate-700 hover:bg-slate-50' : 'text-zinc-200 hover:bg-[#333]'}`}
       >
         <MapIcon className="w-3.5 h-3.5 text-blue-400" />
         <span>{t.map}</span>
@@ -128,25 +136,31 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
 
       <div
         aria-hidden={collapsed}
-        style={{ width: mapW, height: mapH + 24 }}
-        className={`absolute bottom-0 left-0 flex flex-col rounded-xl border shadow-2xl backdrop-blur-md overflow-hidden select-none transition-all duration-200 ease-out origin-bottom-left ${
+        style={{ width: mapW, height: mapH + 28 }}
+        className={`wc-floating-panel absolute bottom-0 left-0 flex flex-col overflow-hidden select-none transition-all duration-200 ease-out origin-bottom-left ${
           collapsed
             ? 'opacity-0 scale-90 pointer-events-none'
             : 'opacity-100 scale-100 pointer-events-auto'
-        } ${
-          isLight
-            ? 'bg-white/95 border-slate-300'
-            : 'bg-[#252525]/95 border-white/15'
         }`}
       >
         <div
-          className={`h-6 px-2 flex items-center justify-between border-b shrink-0 ${
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setMinimapCollapsed(true)}
+          title={`${t.hideMap} · ${zoomPct}%`}
+          className={`h-7 px-2.5 flex items-center justify-between border-b shrink-0 cursor-pointer transition-colors ${
             isLight
-              ? 'border-slate-200 bg-slate-100/80 text-slate-600'
-              : 'border-white/10 bg-black/25 text-zinc-400'
+              ? 'border-slate-200 bg-slate-100/80 hover:bg-slate-200/70 text-slate-600'
+              : 'border-white/10 bg-black/25 hover:bg-white/[0.06] text-zinc-400'
           }`}
         >
-          <span className="text-[10px] font-semibold uppercase tracking-wider">{t.map}</span>
+          <span
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              isLight ? 'text-slate-700' : 'text-zinc-200'
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5 text-blue-400" />
+            <span>{t.map}</span>
+          </span>
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
@@ -168,20 +182,26 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
           onPointerDown={handlePointer}
           title={t.mapDragHint}
           style={{ width: mapW, height: mapH }}
-          className="relative flex-1 cursor-crosshair overflow-hidden"
+          className="group/map relative flex-1 cursor-crosshair overflow-hidden"
         >
       {/* Group boxes */}
       {groups.map((g) => {
         const members = frames.filter((f) => g.frameIds.includes(f.id));
         if (members.length < 2) return null;
-        const gx1 = Math.min(...members.map((f) => f.x)) - 24;
-        const gy1 = Math.min(...members.map((f) => f.y)) - 60;
-        const gx2 = Math.max(...members.map((f) => f.x + getFrameSpan(f).w)) + 24;
-        const gy2 = Math.max(...members.map((f) => f.y + getFrameSpan(f).h)) + 24;
+        const gx1 = Math.min(...members.map((f) => f.x)) - GROUP_PAD_X;
+        const gy1 = Math.min(...members.map((f) => f.y)) - GROUP_PAD_TOP;
+        const gx2 = Math.max(...members.map((f) => f.x + getFrameSpan(f).w)) + GROUP_PAD_X;
+        const gy2 = Math.max(...members.map((f) => f.y + getFrameSpan(f).h)) + GROUP_PAD_BOTTOM;
         const groupHex = g.color || '#60a5fa';
         return (
           <div
             key={g.id}
+            title={g.name}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onFocusGroup?.(g, false);
+            }}
             style={{
               left: toMapX(gx1),
               top: toMapY(gy1),
@@ -190,7 +210,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
               borderColor: `${groupHex}88`,
               backgroundColor: `${groupHex}1a`,
             }}
-            className="absolute rounded-sm border border-dashed pointer-events-none"
+            className="absolute rounded-sm border border-dashed pointer-events-auto cursor-pointer transition-opacity hover:opacity-100 opacity-90"
           />
         );
       })}
@@ -202,18 +222,24 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
         return (
           <div
             key={f.id}
+            title={f.title}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onFocusFrame?.(f);
+            }}
             style={{
               left: toMapX(f.x),
               top: toMapY(f.y),
               width: Math.max(4, span.w * scale),
               height: Math.max(3, span.h * scale),
             }}
-            className={`absolute rounded-[2px] pointer-events-none ${
+            className={`absolute rounded-[2px] pointer-events-auto cursor-pointer transition-[transform,background-color,border-color] duration-150 hover:scale-[1.08] ${
               isSel
                 ? 'bg-blue-500/80 border border-blue-200'
                 : isLight
-                  ? 'bg-slate-400/60 border border-slate-500/40'
-                  : 'bg-zinc-400/50 border border-white/20'
+                  ? 'bg-slate-400/60 border border-slate-500/40 hover:bg-blue-400/60'
+                  : 'bg-zinc-400/50 border border-white/20 hover:bg-blue-400/60'
             }`}
           />
         );
@@ -227,7 +253,7 @@ export const CanvasMinimap: React.FC<CanvasMinimapProps> = ({
           width: Math.max(8, viewWorldW * scale),
           height: Math.max(6, viewWorldH * scale),
         }}
-        className="absolute rounded-[2px] border border-blue-400 bg-blue-500/15 pointer-events-none"
+        className="absolute rounded-[2px] border border-blue-400 bg-blue-500/15 transition-[border-color,background-color,box-shadow] duration-150 group-hover/map:border-blue-300 group-hover/map:bg-blue-500/25 group-hover/map:shadow-[0_0_8px_rgba(96,165,250,0.45)] pointer-events-none"
       />
         </div>
       </div>

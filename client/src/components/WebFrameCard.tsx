@@ -17,8 +17,6 @@ import {
   Send,
   X,
   CopyPlus,
-  FoldHorizontal,
-  UnfoldHorizontal,
 } from 'lucide-react';
 import {
   MentionDropdown,
@@ -136,7 +134,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onFrameDragEnd,
   onDuplicateFrame,
   onDeleteFrame,
-  canMergeViews = false,
   onToggleSeparateViews,
   onSelectComment,
   onCreateDraftPin,
@@ -359,7 +356,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const mobileH = frame.mobileHeight || 844;
   const innerWidth = frame.hasMobile ? frame.width + mobileW + containerPad : frame.width;
   const totalWidth = frame.hasMobile ? frame.width + mobileW + containerPad * 3 : frame.width;
-  const totalHeight = frame.hasMobile ? Math.max(frame.height, mobileH) + containerPad * 2 : frame.height;
   const mainOpenCommentsCount = comments.filter((c) => !c.resolved).length;
   const isCompactBar = frame.width < 680;
 

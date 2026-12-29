@@ -3,8 +3,6 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
-  Eye,
-  EyeOff,
   Globe,
   Hand,
   Layers,
@@ -32,9 +30,11 @@ import { WebFrameCard } from './components/WebFrameCard';
 import { WelcomeIdentityModal } from './components/WelcomeIdentityModal';
 import { useProjectSync } from './hooks/useProjectSync';
 import { useI18n } from './i18n';
+import { readBoolStorage, readJsonStorage, readStorage, writeStorage } from './utils/storage';
 import {
   VIEWPORT_PRESETS,
   getAuthorInitials,
+  normalizeViewportPreset,
   type CanvasTool,
   type CommentTag,
   type CommentThread,
@@ -138,17 +138,18 @@ export default function App() {
   const [userName, setUserName] = useState(identity.name);
   const [userColor, setUserColor] = useState(identity.color);
   const [showIdentityModal, setShowIdentityModal] = useState(!identity.configured);
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [seenMentionIds, setSeenMentionIds] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('webcanvas_seen_mentions') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [seenMentionIds, setSeenMentionIds] = useState<string[]>(() =>
+    readJsonStorage<string[]>('webcanvas_seen_mentions', []),
+  );
   const [projectsList, setProjectsList] = useState<ProjectSummary[]>([]);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(() =>
+    readBoolStorage('webcanvas_right_sidebar_open', true),
+  );
+
+  useEffect(() => {
+    writeStorage('webcanvas_right_sidebar_open', rightSidebarOpen ? '1' : '0');
+  }, [rightSidebarOpen]);
   const [devModeOpen, setDevModeOpen] = useState(false);
   const [isDraggingImageFile, setIsDraggingImageFile] = useState(false);
 
@@ -165,7 +166,15 @@ export default function App() {
 
   const [project, setProject] = useState<ProjectData | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
-  const [canvasCommentsMode, setCanvasCommentsMode] = useState<'all' | 'open' | 'hidden'>('open');
+  const [editingZoom, setEditingZoom] = useState(false);
+  const [zoomInputValue, setZoomInputValue] = useState('100');
+  const applyCustomZoom = (rawText: string) => {
+    const raw = parseFloat(rawText.replace('%', '').trim());
+    if (Number.isFinite(raw) && raw > 0) {
+      triggerSmoothCamera();
+      setZoom(Math.max(10, Math.min(500, raw)) / 100);
+    }
+  };
   const [showResolvedComments, setShowResolvedComments] = useState(false);
   const [detachingFrameId, setDetachingFrameId] = useState<string | null>(null);
   const [detachingGroupId, setDetachingGroupId] = useState<string | null>(null);
@@ -259,13 +268,15 @@ export default function App() {
     Array<{ clientId: string; name: string; color: string }>
   >([]);
   const [followingPeerId, setFollowingPeerId] = useState<string | null>(null);
-  const [canvasTheme, setCanvasTheme] = useState<'dark' | 'light'>(() => {
-    try {
-      return localStorage.getItem('webcanvas_canvas_theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  const [canvasTheme, setCanvasTheme] = useState<'dark' | 'light'>(() =>
+    readStorage('webcanvas_canvas_theme') === 'light' ? 'light' : 'dark',
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('theme-light', canvasTheme === 'light');
+    root.classList.toggle('theme-dark', canvasTheme !== 'light');
+  }, [canvasTheme]);
   const [cursors, setCursors] = useState<Record<string, CursorPresence>>({});
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
@@ -841,6 +852,15 @@ export default function App() {
         setShowQuickSearch((v) => !v);
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        if (rightSidebarOpen) {
+          window.dispatchEvent(new CustomEvent('wc:close-comments'));
+        } else {
+          setRightSidebarOpen(true);
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         setDraftPin(null);
         setActiveCommentId(null);
@@ -876,6 +896,48 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        const proj = projectRef.current;
+        if (!proj) return;
+        e.preventDefault();
+        const enteredId = enteredGroupIdRef.current;
+        if (enteredId) {
+          const group = (proj.groups || []).find((g) => g.id === enteredId);
+          if (group) {
+            setSelectedFrameIds(group.frameIds.filter((id) => proj.frames.some((f) => f.id === id)));
+            return;
+          }
+        }
+        setSelectedFrameIds(proj.frames.map((f) => f.id));
+        return;
+      }
+      if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const pending = (projectRef.current?.comments || []).filter((c) => !c.resolved);
+        if (pending.length === 0) return;
+        e.preventDefault();
+        const curIdx = pending.findIndex((c) => c.id === activeCommentId);
+        const nextIdx =
+          e.key === ']'
+            ? curIdx < 0
+              ? 0
+              : (curIdx + 1) % pending.length
+            : curIdx <= 0
+              ? pending.length - 1
+              : curIdx - 1;
+        focusComment(pending[nextIdx]);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && !e.shiftKey) {
+        const proj = projectRef.current;
+        if (!proj || selectedFrameIds.length === 0) return;
+        const target = proj.frames.find(
+          (f) => f.id === selectedFrameIds[selectedFrameIds.length - 1],
+        );
+        if (!target) return;
+        e.preventDefault();
+        handleDuplicateFrame(target, normalizeViewportPreset(target.preset));
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
@@ -960,7 +1022,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [selectedFrameIds, activeCommentId, draftPin, tool, sendWs, persistAtomicOp, projectId, project, pushUndoSnapshot, handleUndo, handleRedo, selectTool]);
+  }, [selectedFrameIds, activeCommentId, draftPin, tool, rightSidebarOpen, sendWs, persistAtomicOp, projectId, project, pushUndoSnapshot, handleUndo, handleRedo, selectTool]);
 
   const zoomAtPoint = useCallback(
     (clientX: number, clientY: number, deltaY: number) => {
@@ -1798,6 +1860,45 @@ export default function App() {
     persistAtomicOp(project.id, { op: 'group:upsert', group: updated });
   };
 
+  const handleMoveFrameToGroup = (frameId: string, targetGroupId: string | null) => {
+    if (!project) return;
+    const groups = project.groups || [];
+    const sourceGroup = groups.find((g) => g.frameIds.includes(frameId));
+    if ((sourceGroup?.id ?? null) === targetGroupId) return;
+
+    pushUndoSnapshot(project);
+    const ops: Array<{ op: 'group:upsert'; group: WebFrameGroup } | { op: 'group:delete'; groupId: string }> = [];
+    const nextGroups: WebFrameGroup[] = [];
+
+    for (const g of groups) {
+      if (g.id === sourceGroup?.id) {
+        const remaining = g.frameIds.filter((id) => id !== frameId);
+        if (remaining.length <= 1) {
+          ops.push({ op: 'group:delete', groupId: g.id });
+          if (selectedGroupIdRef.current === g.id) setSelectedGroupId(null);
+          if (enteredGroupIdRef.current === g.id) setEnteredGroupId(null);
+        } else {
+          const updated = { ...g, frameIds: remaining };
+          nextGroups.push(updated);
+          ops.push({ op: 'group:upsert', group: updated });
+        }
+      } else if (targetGroupId && g.id === targetGroupId) {
+        const updated = { ...g, frameIds: [...g.frameIds, frameId] };
+        nextGroups.push(updated);
+        ops.push({ op: 'group:upsert', group: updated });
+      } else {
+        nextGroups.push(g);
+      }
+    }
+
+    const nextProject = { ...project, groups: nextGroups };
+    projectRef.current = nextProject;
+    setProject(nextProject);
+    for (const op of ops) {
+      persistAtomicOp(project.id, op);
+    }
+  };
+
   const handleUngroup = (groupId: string) => {
     if (!project) return;
     const groups = project.groups || [];
@@ -2005,7 +2106,11 @@ export default function App() {
     sendWs({ type: 'frame:add', frame: cloned });
     persistAtomicOp(proj.id, { op: 'frame:add', frame: cloned });
     setSelectedFrameId(cloned.id);
-  }, [pushUndoSnapshot, sendWs, persistAtomicOp, setSelectedFrameId]);
+    showActionToast(
+      lang === 'en' ? `Page duplicated: ${cloned.title}` : `Página duplicada: ${cloned.title}`,
+      'success',
+    );
+  }, [pushUndoSnapshot, sendWs, persistAtomicOp, setSelectedFrameId, showActionToast, lang]);
 
   const copyClonedPayloadsToProject = useCallback(
     async (
@@ -2291,6 +2396,26 @@ export default function App() {
       y: rect.height / 2 - centerWorldY * zoom,
     });
     setSelectedFrameId(frame.id);
+    setActiveCommentId(null);
+  };
+
+  const focusGroup = (group: WebFrameGroup, enter = true) => {
+    if (!canvasRef.current || !project) return;
+    const members = project.frames.filter((f) => group.frameIds.includes(f.id));
+    if (members.length === 0) return;
+    const minX = Math.min(...members.map((f) => f.x));
+    const minY = Math.min(...members.map((f) => f.y));
+    const maxX = Math.max(...members.map((f) => f.x + f.width));
+    const maxY = Math.max(...members.map((f) => f.y + f.height));
+    const rect = canvasRef.current.getBoundingClientRect();
+    triggerSmoothCamera();
+    setPan({
+      x: rect.width / 2 - ((minX + maxX) / 2) * zoom,
+      y: rect.height / 2 - ((minY + maxY) / 2) * zoom,
+    });
+    setSelectedGroupId(group.id);
+    setEnteredGroupId(enter ? group.id : null);
+    setSelectedFrameIds([]);
     setActiveCommentId(null);
   };
 
@@ -2765,12 +2890,6 @@ export default function App() {
     [mentionNotifications, seenMentionIds],
   );
 
-  const cycleCanvasCommentsMode = useCallback(() => {
-    setCanvasCommentsMode((prev) =>
-      prev === 'all' ? 'open' : prev === 'open' ? 'hidden' : 'all',
-    );
-  }, []);
-
   const visibleCanvasComments = useMemo(() => {
     const all = project?.comments || [];
     if (showResolvedComments) return all;
@@ -3017,10 +3136,13 @@ export default function App() {
             groups={project?.groups || []}
             comments={project?.comments || []}
             selectedFrameIds={selectedFrameIds}
+            selectedGroupId={selectedGroupId}
+            enteredGroupId={enteredGroupId}
             currentProjectId={projectId}
             projectsList={projectsList}
             onSelectFrame={handleSelectFrame}
             onFocusFrame={focusFrame}
+            onFocusGroup={focusGroup}
             onZoomToFrame={zoomToFrame}
             onContextMenuFrame={handleOpenContextMenu}
             onDuplicateFrame={handleDuplicateFrame}
@@ -3038,6 +3160,8 @@ export default function App() {
             }}
             onRenameGroup={handleRenameGroup}
             onCommitRenameGroup={commitRenameGroup}
+            onMoveFrameToGroup={handleMoveFrameToGroup}
+            onGroupSelected={() => groupShortcutRef.current?.groupSelected()}
             onUngroup={handleUngroup}
             onOpenAddModal={() => setShowAddModal(true)}
             isGridArranged={isGridArranged}
@@ -3330,16 +3454,16 @@ export default function App() {
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div className="bg-[#252525]/90 border border-white/10 rounded-2xl p-6 text-center max-w-sm pointer-events-auto">
                 <Globe className="w-8 h-8 text-blue-400 mx-auto mb-2" />
-                <h3 className="text-sm font-semibold mb-1">Canvas vacío</h3>
+                <h3 className="text-sm font-semibold mb-1">{t.emptyCanvasTitle}</h3>
                 <p className="text-xs text-zinc-400 mb-4">
-                  Agrega una página web para empezar a navegar y dejar comentarios.
+                  {t.emptyCanvasDesc}
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowAddModal(true)}
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
                 >
-                  + Agregar primera web
+                  {t.emptyCanvasCta}
                 </button>
               </div>
             </div>
@@ -3352,32 +3476,32 @@ export default function App() {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setLeftSidebarOpen(true)}
               title="Expandir panel de Pages y Proyectos"
-              className={`hidden lg:flex absolute top-3 left-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs shadow-lg cursor-pointer ${
-                canvasTheme === 'light'
-                  ? 'bg-white/95 border-slate-300 text-slate-700 hover:bg-slate-50'
-                  : 'bg-[#252525]/95 border-white/15 text-zinc-200 hover:text-white hover:bg-[#333]'
-              }`}
+              className="wc-popover-in wc-floating-panel hidden lg:flex absolute top-3 left-3 z-30 items-center gap-1.5 px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white cursor-pointer transition-colors"
             >
               <PanelLeftOpen className="w-3.5 h-3.5 text-blue-400" />
               <span>Pages</span>
             </button>
           )}
-          {!rightSidebarOpen && (
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => setRightSidebarOpen(true)}
-              title="Expandir panel de Comentarios"
-              className={`flex absolute top-3 right-3 z-30 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs shadow-lg cursor-pointer ${
-                canvasTheme === 'light'
-                  ? 'bg-white/95 border-slate-300 text-slate-700 hover:bg-slate-50'
-                  : 'bg-[#252525]/95 border-white/15 text-zinc-200 hover:text-white hover:bg-[#333]'
-              }`}
-            >
-              <PanelRightOpen className="w-3.5 h-3.5 text-blue-400" />
-              <span>Comentarios ({project?.comments.length || 0})</span>
-            </button>
-          )}
+          {!rightSidebarOpen && (() => {
+            const pendingCount = (project?.comments || []).filter((c) => !c.resolved).length;
+            return (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => setRightSidebarOpen(true)}
+                title="Expandir panel de Comentarios"
+                className="wc-popover-in wc-floating-panel flex absolute top-3 right-3 z-30 items-center gap-1.5 px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white cursor-pointer transition-colors"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5 text-blue-400" />
+                <span>Comentarios</span>
+                {pendingCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-blue-600 text-[10px] font-semibold font-mono text-white leading-none">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
           {/* Figma-style Follow Mode Banner */}
           {followingPeerId && (() => {
@@ -3425,17 +3549,15 @@ export default function App() {
                   y: Math.round(canvasViewportSize.height / 2 - wy * zoom),
                 });
               }}
+              onFocusFrame={focusFrame}
+              onFocusGroup={focusGroup}
             />
           )}
 
           {/* Figma-style Floating Bottom Toolbar */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className={`absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 p-1.5 rounded-2xl border shadow-2xl backdrop-blur-md ${
-              canvasTheme === 'light'
-                ? 'bg-white/95 border-slate-300 text-slate-800'
-                : 'bg-[#252525]/95 border-white/15 text-white'
-            }`}
+            className="wc-floating-panel absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 p-1.5 text-white"
           >
             <ToolButton
               active={effectiveTool === 'select'}
@@ -3453,21 +3575,18 @@ export default function App() {
                   <path d="M4.5 3.2L19.2 11.1L12.1 12.8L9.6 19.8L4.5 3.2Z" />
                 </svg>
               }
-              light={canvasTheme === 'light'}
             />
             <ToolButton
               active={effectiveTool === 'hand'}
               onClick={() => selectTool('hand')}
               label={t.toolHand}
               icon={<Hand className="w-4 h-4" />}
-              light={canvasTheme === 'light'}
             />
             <ToolButton
               active={effectiveTool === 'comment'}
               onClick={() => selectTool('comment')}
               label={t.toolComment}
               icon={<MessageSquare className="w-4 h-4" />}
-              light={canvasTheme === 'light'}
             />
             <div className="w-px h-5 bg-white/10 mx-1" />
             <div className="flex items-center gap-0.5 text-xs">
@@ -3482,9 +3601,59 @@ export default function App() {
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
-              <span className="w-11 text-center font-mono text-[11px]">
-                {Math.round(zoom * 100)}%
-              </span>
+              {editingZoom ? (
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="Custom zoom percentage"
+                  value={zoomInputValue}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setZoomInputValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') {
+                      applyCustomZoom(zoomInputValue);
+                      setEditingZoom(false);
+                    } else if (e.key === 'Escape') {
+                      setEditingZoom(false);
+                    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      const cur = parseFloat(zoomInputValue.replace('%', '').trim());
+                      const base = Number.isFinite(cur) ? cur : Math.round(zoom * 100);
+                      const step = e.shiftKey ? 10 : 1;
+                      const next = Math.max(10, Math.min(500, base + (e.key === 'ArrowUp' ? step : -step)));
+                      setZoomInputValue(String(Math.round(next)));
+                      setZoom(next / 100);
+                    }
+                  }}
+                  onBlur={() => {
+                    applyCustomZoom(zoomInputValue);
+                    setEditingZoom(false);
+                  }}
+                  className="wc-tab-in w-12 px-1 py-0.5 text-center font-mono text-[11px] rounded bg-white/10 border border-blue-500/70 text-white transition-colors duration-150 focus:outline-none focus:border-blue-400"
+                />
+              ) : (
+                <button
+                  type="button"
+                  title={
+                    lang === 'en'
+                      ? 'Click to set custom zoom · Double-click for 100%'
+                      : 'Clic para escribir zoom personalizado · Doble clic para 100%'
+                  }
+                  onClick={() => {
+                    setZoomInputValue(String(Math.round(zoom * 100)));
+                    setEditingZoom(true);
+                  }}
+                  onDoubleClick={() => {
+                    triggerSmoothCamera();
+                    setZoom(1);
+                    setEditingZoom(false);
+                  }}
+                  className="w-12 py-0.5 rounded text-center font-mono text-[11px] hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+              )}
               <button
                 type="button"
                 title={t.zoomIn}
@@ -3598,6 +3767,7 @@ export default function App() {
             activeCommentId={activeCommentId}
             selectedFrameId={selectedFrameId}
             currentUserName={userName}
+            activePeers={activePeers}
             showResolved={showResolvedComments}
             onToggleShowResolved={() => setShowResolvedComments((v) => !v)}
             onShare={handleCopyShareLink}
@@ -3746,7 +3916,7 @@ export default function App() {
       {actionToast && (
         <div
           role="status"
-          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs font-medium shadow-2xl backdrop-blur-md transition-all duration-200 ${
+          className={`wc-toast-in fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs font-medium shadow-2xl backdrop-blur-md ${
             actionToast.targetProjectId ? 'pointer-events-auto' : 'pointer-events-none'
           } ${
             actionToast.kind === 'error'
@@ -3791,8 +3961,10 @@ export default function App() {
       {showQuickSearch && project && (
         <QuickSearchModal
           frames={project.frames}
+          groups={project.groups}
           comments={project.comments}
           onSelectFrame={focusFrame}
+          onSelectGroup={focusGroup}
           onSelectComment={focusComment}
           onClose={() => setShowQuickSearch(false)}
         />
@@ -3832,7 +4004,6 @@ interface ToolButtonProps {
   label: string;
   icon: React.ReactNode;
   text?: string;
-  light?: boolean;
 }
 
 const ToolButton: React.FC<ToolButtonProps> = ({
@@ -3841,18 +4012,15 @@ const ToolButton: React.FC<ToolButtonProps> = ({
   label,
   icon,
   text,
-  light = false,
 }) => (
   <button
     type="button"
     onClick={onClick}
     title={label}
-    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+    className={`flex items-center gap-1.5 px-3 py-2 rounded-[10px] text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.96] cursor-pointer ${
       active
         ? 'bg-blue-600 text-white shadow'
-        : light
-          ? 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
-          : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+        : 'text-zinc-300 hover:bg-white/10 hover:text-white'
     }`}
   >
     {icon}

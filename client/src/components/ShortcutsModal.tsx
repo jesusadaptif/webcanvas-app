@@ -1,45 +1,44 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface ShortcutsModalProps {
   onClose: () => void;
 }
 
-const SHORTCUT_ITEMS: Array<{ keys: string; desc: string }> = [
-  { keys: 'V', desc: 'Herramienta Mover / Seleccionar' },
-  { keys: 'H / Espacio', desc: 'Mano / Mover el canvas' },
-  { keys: 'C', desc: 'Herramienta Comentar' },
-  { keys: 'Ctrl + Scroll', desc: 'Zoom del canvas (sin zoom del navegador)' },
-  { keys: 'Shift + 1', desc: 'Ajustar todo el proyecto en pantalla' },
-  { keys: 'Shift + 2', desc: 'Encuadrar la página seleccionada' },
-  { keys: 'Shift + 0', desc: 'Restablecer zoom al 100%' },
-  { keys: 'Shift + Clic / Arrastre', desc: 'Seleccionar varias páginas a la vez' },
-  { keys: 'Ctrl + G', desc: 'Agrupar páginas seleccionadas' },
-  { keys: 'Ctrl + Shift + G', desc: 'Desagrupar grupo seleccionado' },
-  { keys: 'Ctrl + Z / Ctrl + Y', desc: 'Deshacer / Rehacer cambios' },
-  { keys: 'Supr / Escape', desc: 'Eliminar selección o salir de comentario' },
-  { keys: 'Ctrl + K', desc: 'Buscador rápido de páginas y comentarios' },
-  { keys: '?', desc: 'Mostrar u ocultar esta ayuda' },
-];
-
 export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
-  const { t } = useI18n();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const { lang, t } = useI18n();
+  const { isClosing, requestClose } = useModalBehavior({ onClose });
+
+  const items: Array<{ keys: string; desc: string }> = [
+    { keys: 'V', desc: t.scSelect },
+    { keys: lang === 'en' ? 'H / Space' : 'H / Espacio', desc: t.scHand },
+    { keys: 'C', desc: t.scComment },
+    { keys: 'Ctrl + Scroll', desc: t.scZoomWheel },
+    { keys: 'Shift + 1', desc: t.scFitAll },
+    { keys: 'Shift + 2', desc: t.scFitSelected },
+    { keys: 'Shift + 0', desc: t.scResetZoom },
+    { keys: lang === 'en' ? 'Shift + Click / Drag' : 'Shift + Clic / Arrastre', desc: t.scMultiSelect },
+    { keys: 'Ctrl + G', desc: t.scGroup },
+    { keys: 'Ctrl + Shift + G', desc: t.scUngroup },
+    { keys: 'Ctrl + A', desc: t.scSelectAll },
+    { keys: 'Ctrl + D', desc: t.scDuplicate },
+    { keys: '[ / ]', desc: t.scNavComments },
+    { keys: 'Ctrl + Z / Ctrl + Y', desc: t.scUndoRedo },
+    { keys: lang === 'en' ? 'Del / Escape' : 'Supr / Escape', desc: t.scDeleteEsc },
+    { keys: 'Ctrl + K', desc: t.scQuickSearch },
+    { keys: 'Ctrl + \\', desc: t.scToggleComments },
+    { keys: '?', desc: t.scHelp },
+  ];
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+      className={`wc-modal-backdrop ${isClosing ? 'wc-backdrop-out' : 'wc-backdrop-in'}`}
+      onClick={requestClose}
     >
       <div
-        className="w-full max-w-md bg-[#252525] border border-white/15 rounded-2xl shadow-2xl p-5 text-white"
+        className={`wc-modal-card max-w-md p-5 ${isClosing ? 'wc-modal-out' : 'wc-modal-in'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
@@ -49,15 +48,15 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="wc-btn-icon"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-1.5 max-h-[65vh] overflow-y-auto pr-1">
-          {SHORTCUT_ITEMS.map((item) => (
+        <div className="wc-scrollbar-thin space-y-1.5 max-h-[65vh] overflow-y-auto pr-1">
+          {items.map((item) => (
             <div
               key={item.keys}
               className="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/5 text-xs"

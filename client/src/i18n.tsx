@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
+import { readStorage, writeStorage } from './utils/storage';
 
 export type AppLang = 'en' | 'es';
 
@@ -136,6 +137,42 @@ const TRANSLATIONS = {
     saveProfile: 'Save',
     // Toast
     goToProject: 'Go to project',
+    // Shortcuts modal
+    scSelect: 'Move / Select tool',
+    scHand: 'Hand / Pan canvas',
+    scComment: 'Comment tool',
+    scZoomWheel: 'Zoom canvas (without browser zoom)',
+    scFitAll: 'Fit entire project to screen',
+    scFitSelected: 'Zoom to selected page',
+    scResetZoom: 'Reset zoom to 100%',
+    scMultiSelect: 'Select multiple pages at once',
+    scGroup: 'Group selected pages',
+    scUngroup: 'Ungroup selected group',
+    scSelectAll: 'Select pages in group or canvas',
+    scDuplicate: 'Duplicate selected page',
+    scNavComments: 'Previous / next open comment',
+    scUndoRedo: 'Undo / Redo changes',
+    scDeleteEsc: 'Delete selection or exit comment mode',
+    scQuickSearch: 'Quick search for pages, groups & comments',
+    scToggleComments: 'Show or hide comments panel',
+    scHelp: 'Show or hide this help dialog',
+    // QuickSearchModal
+    qsPages: 'Pages',
+    qsGroups: 'Groups',
+    qsComments: 'Comments',
+    // WelcomeIdentityModal
+    wiFirstTitle: "What's your name?",
+    wiEditTitle: 'Your collaborator profile',
+    wiDesc: 'Your name and color appear on your comment pins and live cursor.',
+    wiNameLabel: 'Name or alias',
+    wiNamePlaceholder: 'e.g. Alex Rivera',
+    wiColorLabel: 'Accent color',
+    wiEnterBtn: 'Enter project',
+    wiSaveBtn: 'Save profile',
+    // Empty canvas state
+    emptyCanvasTitle: 'Empty canvas',
+    emptyCanvasDesc: 'Add a web page to start browsing and leaving comments.',
+    emptyCanvasCta: '+ Add first web',
   },
   es: {
     // TopHeader
@@ -268,6 +305,42 @@ const TRANSLATIONS = {
     saveProfile: 'Guardar',
     // Toast
     goToProject: 'Ir al proyecto',
+    // Shortcuts modal
+    scSelect: 'Herramienta Mover / Seleccionar',
+    scHand: 'Mano / Mover el canvas',
+    scComment: 'Herramienta Comentar',
+    scZoomWheel: 'Zoom del canvas (sin zoom del navegador)',
+    scFitAll: 'Ajustar todo el proyecto en pantalla',
+    scFitSelected: 'Encuadrar la página seleccionada',
+    scResetZoom: 'Restablecer zoom al 100%',
+    scMultiSelect: 'Seleccionar varias páginas a la vez',
+    scGroup: 'Agrupar páginas seleccionadas',
+    scUngroup: 'Desagrupar grupo seleccionado',
+    scSelectAll: 'Seleccionar páginas del grupo o del canvas',
+    scDuplicate: 'Duplicar página seleccionada',
+    scNavComments: 'Comentario pendiente anterior / siguiente',
+    scUndoRedo: 'Deshacer / Rehacer cambios',
+    scDeleteEsc: 'Eliminar selección o salir de comentario',
+    scQuickSearch: 'Buscador rápido de páginas, grupos y comentarios',
+    scToggleComments: 'Mostrar u ocultar panel de comentarios',
+    scHelp: 'Mostrar u ocultar esta ayuda',
+    // QuickSearchModal
+    qsPages: 'Páginas',
+    qsGroups: 'Grupos',
+    qsComments: 'Comentarios',
+    // WelcomeIdentityModal
+    wiFirstTitle: '¿Cómo te llamas?',
+    wiEditTitle: 'Tu perfil de colaborador',
+    wiDesc: 'Tu nombre y color aparecerán en tus pines de comentarios y en tu cursor en vivo.',
+    wiNameLabel: 'Nombre o alias',
+    wiNamePlaceholder: 'Ej: Jesús Pérez',
+    wiColorLabel: 'Color distintivo',
+    wiEnterBtn: 'Entrar al proyecto',
+    wiSaveBtn: 'Guardar perfil',
+    // Empty canvas state
+    emptyCanvasTitle: 'Canvas vacío',
+    emptyCanvasDesc: 'Agrega una página web para empezar a navegar y dejar comentarios.',
+    emptyCanvasCta: '+ Agregar primera web',
   },
 } as const;
 
@@ -288,22 +361,13 @@ const I18nContext = createContext<I18nContextValue>({
 });
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [lang, setLangState] = useState<AppLang>(() => {
-    try {
-      const saved = localStorage.getItem(LANG_STORAGE_KEY);
-      return saved === 'es' ? 'es' : 'en';
-    } catch {
-      return 'en';
-    }
-  });
+  const [lang, setLangState] = useState<AppLang>(() =>
+    readStorage(LANG_STORAGE_KEY) === 'es' ? 'es' : 'en',
+  );
 
   const setLang = useCallback((next: AppLang) => {
     setLangState(next);
-    try {
-      localStorage.setItem(LANG_STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
+    writeStorage(LANG_STORAGE_KEY, next);
   }, []);
 
   const toggleLang = useCallback(() => {

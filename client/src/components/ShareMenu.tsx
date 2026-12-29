@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Link2, Share2 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { useDelayedClose } from '../hooks/useDelayedClose';
 
 export interface ShareSelectionTarget {
   label: string;
@@ -31,7 +32,10 @@ export const ShareMenu: React.FC<ShareMenuProps> = ({
   const { lang, t } = useI18n();
   const es = lang !== 'en';
   const [open, setOpen] = useState(false);
+  const { isClosing, triggerClose } = useDelayedClose(130);
   const [linkToSelection, setLinkToSelection] = useState(false);
+
+  const closePopover = () => triggerClose(() => setOpen(false));
   const [localCopied, setLocalCopied] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -66,10 +70,10 @@ export const ShareMenu: React.FC<ShareMenuProps> = ({
       ) {
         return;
       }
-      setOpen(false);
+      closePopover();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') closePopover();
     };
     const onResize = () => updateCoords();
     window.addEventListener('pointerdown', onPointerDown);
@@ -104,7 +108,7 @@ export const ShareMenu: React.FC<ShareMenuProps> = ({
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? closePopover() : setOpen(true))}
         className={buttonClassName}
       >
         {isCopied ? (
@@ -126,17 +130,13 @@ export const ShareMenu: React.FC<ShareMenuProps> = ({
             ref={popoverRef}
             style={{ top: coords.top, left: coords.left, width: POPOVER_W }}
             onPointerDown={(e) => e.stopPropagation()}
-            className={`wc-popover-in fixed rounded-2xl border shadow-2xl p-2.5 z-[9990] text-xs ${
-              typeof document !== 'undefined' && document.querySelector('.theme-light')
-                ? 'theme-light bg-white border-slate-200 text-slate-900'
-                : 'bg-[#252525] border-white/15 text-zinc-200'
-            }`}
+            className={`${isClosing ? 'wc-popover-out' : 'wc-popover-in'} wc-floating-panel fixed p-2 z-[9990] text-xs text-zinc-200`}
           >
             <div className="px-1 pb-1.5 mb-2 text-[11px] font-semibold text-zinc-400 border-b border-white/10">
               {es ? 'Compartir enlace' : 'Share link'}
             </div>
 
-            <div className="flex items-center gap-1.5 p-1.5 rounded-xl bg-black/25 border border-white/10">
+            <div className="flex items-center gap-1.5 p-1 rounded-lg bg-black/25 border border-white/10">
               <Link2 className="w-3.5 h-3.5 text-zinc-400 shrink-0 ml-1" />
               <span className="text-[11px] font-mono text-zinc-300 truncate flex-1">
                 {shareUrl}
@@ -144,9 +144,9 @@ export const ShareMenu: React.FC<ShareMenuProps> = ({
               <button
                 type="button"
                 onClick={handleCopy}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
                   isCopied
-                    ? 'bg-emerald-600 text-white'
+                    ? 'wc-copy-flash bg-emerald-600 text-white'
                     : 'bg-blue-600 hover:bg-blue-500 text-white'
                 }`}
               >
