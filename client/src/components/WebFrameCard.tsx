@@ -16,12 +16,11 @@ import {
   ArrowUp,
   Check,
   CheckCircle2,
-  MoreHorizontal,
-  Pencil,
   X,
   CopyPlus,
 } from 'lucide-react';
 import {
+  CommentActionMenu,
   CommentImageDraftStrip,
   CommentImageList,
   CommentReactionTrigger,
@@ -2421,53 +2420,26 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                             )}
                           </div>
                           {isAuthor && (
-                            <div className="relative shrink-0">
-                              <button
-                                type="button"
-                                title={lang === 'en' ? 'Edit text' : 'Editar texto'}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setMenuOpenId((prev) =>
-                                    prev === `msg-${comment.id}` ? null : `msg-${comment.id}`,
-                                  );
-                                }}
-                                className="p-0.5 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                              >
-                                <MoreHorizontal className="w-3.5 h-3.5" />
-                              </button>
-                              {menuOpenId === `msg-${comment.id}` && (
-                                <div
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="wc-popover-in absolute right-0 top-full mt-1 w-32 bg-[#1e1e22] border border-white/15 rounded-lg shadow-2xl p-1 z-50"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingCommentId(comment.id);
-                                      setEditingText(comment.text);
-                                      setMenuOpenId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-                                  >
-                                    <Pencil className="w-3 h-3" />
-                                    <span>{lang === 'en' ? 'Edit text' : 'Editar texto'}</span>
-                                  </button>
-                                  {onDeleteComment && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        onDeleteComment(comment.id);
-                                        setMenuOpenId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-red-400 hover:bg-red-500/20 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>{t.deleteComment}</span>
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                            <CommentActionMenu
+                              open={menuOpenId === `msg-${comment.id}`}
+                              onToggle={() =>
+                                setMenuOpenId((prev) =>
+                                  prev === `msg-${comment.id}` ? null : `msg-${comment.id}`,
+                                )
+                              }
+                              onClose={() => setMenuOpenId(null)}
+                              editLabel={lang === 'en' ? 'Edit text' : 'Editar texto'}
+                              deleteLabel={lang === 'en' ? 'Delete' : 'Eliminar'}
+                              onEdit={() => {
+                                setEditingCommentId(comment.id);
+                                setEditingText(comment.text);
+                              }}
+                              onDelete={
+                                onDeleteComment
+                                  ? () => onDeleteComment(comment.id)
+                                  : undefined
+                              }
+                            />
                           )}
                         </div>
                         {editingCommentId === comment.id ? (
@@ -2592,54 +2564,27 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                               )}
                             </div>
                             {isReplyAuthor && (
-                              <div className="relative shrink-0">
-                                <button
-                                  type="button"
-                                  title={lang === 'en' ? 'Edit text' : 'Editar texto'}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setMenuOpenId((prev) =>
-                                      prev === replyMenuKey ? null : replyMenuKey,
-                                    );
-                                  }}
-                                  className="p-0.5 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                                >
-                                  <MoreHorizontal className="w-3.5 h-3.5" />
-                                </button>
-                                {menuOpenId === replyMenuKey && (
-                                  <div
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="wc-popover-in absolute right-0 top-full mt-1 w-32 bg-[#1e1e22] border border-white/15 rounded-lg shadow-2xl p-1 z-50"
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingCommentId(replyEditKey);
-                                        setEditingText(r.text);
-                                        setMenuOpenId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-                                    >
-                                      <Pencil className="w-3 h-3" />
-                                      <span>{lang === 'en' ? 'Edit text' : 'Editar texto'}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        onUpdateComment({
-                                          ...comment,
-                                          replies: comment.replies.filter((item) => item.id !== r.id),
-                                        });
-                                        setMenuOpenId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-red-400 hover:bg-red-500/20 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>{lang === 'en' ? 'Delete' : 'Eliminar'}</span>
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
+                              <CommentActionMenu
+                                open={menuOpenId === replyMenuKey}
+                                onToggle={() =>
+                                  setMenuOpenId((prev) =>
+                                    prev === replyMenuKey ? null : replyMenuKey,
+                                  )
+                                }
+                                onClose={() => setMenuOpenId(null)}
+                                editLabel={lang === 'en' ? 'Edit text' : 'Editar texto'}
+                                deleteLabel={lang === 'en' ? 'Delete' : 'Eliminar'}
+                                onEdit={() => {
+                                  setEditingCommentId(replyEditKey);
+                                  setEditingText(r.text);
+                                }}
+                                onDelete={() =>
+                                  onUpdateComment({
+                                    ...comment,
+                                    replies: comment.replies.filter((item) => item.id !== r.id),
+                                  })
+                                }
+                              />
                             )}
                           </div>
                           {editingCommentId === replyEditKey ? (

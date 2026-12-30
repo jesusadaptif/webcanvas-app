@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AtSign, ImagePlus, Smile, SmilePlus, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { AtSign, ImagePlus, MoreHorizontal, Pencil, Smile, SmilePlus, Trash2, X } from 'lucide-react';
 
 export function useDraftStorage(key: string): [string, (val: string) => void, () => void] {
   const [value, setValue] = React.useState<string>(() => {
@@ -292,6 +293,102 @@ export const CommentImageList: React.FC<{ images?: string[] }> = ({ images }) =>
 };
 
 const REACTION_EMOJIS = ['👍', '❤️', '🔥', '🎉', '✅', '👀', '😂', '🚀'];
+
+export const CommentActionMenu: React.FC<{
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  editLabel: string;
+  deleteLabel: string;
+  onEdit: () => void;
+  onDelete?: () => void;
+}> = ({ open, onToggle, onClose, editLabel, deleteLabel, onEdit, onDelete }) => {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
+
+  useEffect(() => {
+    if (!open) return;
+    const updatePos = () => {
+      const rect = btnRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    };
+    updatePos();
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        btnRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+    };
+  }, [open, onClose]);
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        ref={btnRef}
+        type="button"
+        title={editLabel}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+        className="p-0.5 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+      >
+        <MoreHorizontal className="w-3.5 h-3.5" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            style={{ top: pos.top, right: pos.right }}
+            className="wc-popover-in fixed w-32 bg-[#1e1e22] border border-white/15 rounded-lg shadow-2xl p-1 z-[9999]"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onEdit();
+                onClose();
+              }}
+              className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+            >
+              <Pencil className="w-3 h-3" />
+              <span>{editLabel}</span>
+            </button>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-red-400 hover:bg-red-500/20 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>{deleteLabel}</span>
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+};
 
 export const CommentReactionTrigger: React.FC<{
   onToggleReaction: (emoji: string) => void;
