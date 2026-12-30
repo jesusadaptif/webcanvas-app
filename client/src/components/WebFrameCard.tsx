@@ -209,6 +209,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  const threadListRef = React.useRef<HTMLDivElement | null>(null);
+  const activeReplyCount =
+    comments.find((c) => c.id === activeCommentId)?.replies.length ?? 0;
   React.useEffect(() => {
     setPopoverOffsets({});
     setReplyImages([]);
@@ -217,6 +220,14 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     setMenuOpenId(null);
     setDragOverCommentId(null);
   }, [activeCommentId]);
+  React.useEffect(() => {
+    if (!activeCommentId) return;
+    const raf = requestAnimationFrame(() => {
+      const el = threadListRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeCommentId, activeReplyCount]);
   const handlePopoverDragStart = (
     commentId: string,
     e: React.PointerEvent<HTMLDivElement>,
@@ -2437,7 +2448,10 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   </div>
 
                   {/* Unified thread messages directly on card surface */}
-                  <div className="px-3.5 py-3 space-y-4 max-h-64 overflow-y-auto overscroll-contain">
+                  <div
+                    ref={threadListRef}
+                    className="px-3.5 py-3 space-y-4 max-h-64 overflow-y-auto overscroll-contain"
+                  >
                     <div className="group/msg relative flex items-start gap-2.5">
                       <span
                         className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0 select-none"
