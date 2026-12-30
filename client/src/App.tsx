@@ -3504,6 +3504,7 @@ export default function App() {
                 onToggleResolveComment={handleToggleResolve}
                 onDeleteComment={handleDeleteComment}
                 currentUserName={userName}
+                currentUserColor={userColor}
                 onUpdateComment={handleUpdateComment}
                 onReassignComment={handleReassignComment}
                 onUndo={handleUndo}
@@ -3543,6 +3544,7 @@ export default function App() {
               onToggleResolveComment={handleToggleResolve}
               onDeleteComment={handleDeleteComment}
               currentUserName={userName}
+              currentUserColor={userColor}
             />
 
             {/* Collaborator Live Cursors */}

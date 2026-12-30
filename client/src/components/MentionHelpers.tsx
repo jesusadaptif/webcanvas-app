@@ -314,9 +314,17 @@ export const CommentReactionsBar: React.FC<{
   }, [open]);
 
   const entries = Object.entries(reactions).filter(([, users]) => users.length > 0);
+  const hasVisibleBar = entries.length > 0 || open;
 
   return (
-    <div ref={wrapRef} className="relative flex flex-wrap items-center gap-1 mb-2">
+    <div
+      ref={wrapRef}
+      className={
+        hasVisibleBar
+          ? 'relative flex flex-wrap items-center gap-1 mt-1'
+          : 'absolute top-0 right-0 z-10'
+      }
+    >
       {entries.map(([emoji, users]) => {
         const reacted = me ? users.some((u) => u.trim().toLowerCase() === me) : false;
         return (

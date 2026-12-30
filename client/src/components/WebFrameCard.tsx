@@ -15,6 +15,8 @@ import {
   MessageSquare,
   ArrowUp,
   Check,
+  CheckCircle2,
+  MoreHorizontal,
   Pencil,
   X,
   CopyPlus,
@@ -107,6 +109,7 @@ interface WebFrameCardProps {
   onToggleResolveComment: (commentId: string) => void;
   onDeleteComment?: (commentId: string) => void;
   currentUserName?: string;
+  currentUserColor?: string;
   onUpdateComment: (comment: CommentThread) => void;
   onReassignComment?: (comment: CommentThread, worldX: number, worldY: number) => void;
   onUndo?: () => void;
@@ -154,6 +157,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   onToggleResolveComment,
   onDeleteComment,
   currentUserName,
+  currentUserColor,
   onUpdateComment,
   onReassignComment,
   onUndo,
@@ -199,6 +203,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [hoveredCommentId, setHoveredCommentId] = useState<string | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
@@ -207,6 +212,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     setReplyImages([]);
     setEditingCommentId(null);
     setEditingText('');
+    setMenuOpenId(null);
   }, [activeCommentId]);
   const handlePopoverDragStart = (
     commentId: string,
@@ -2325,6 +2331,11 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               {/* Thread Popover (constant screen scale regardless of zoom) */}
               {isActive && (() => {
                 const offset = popoverOffsets[comment.id] || { x: 0, y: 0 };
+                const isAuthor = Boolean(
+                  currentUserName &&
+                    comment.author.trim().toLowerCase() ===
+                      currentUserName.trim().toLowerCase(),
+                );
                 return (
                 <div
                   style={{
@@ -2333,228 +2344,330 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left top',
                   }}
-                  className="select-text cursor-grab active:cursor-grabbing absolute w-[340px] bg-[#2c2c2c] border border-white/10 rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] p-3.5 text-left z-30"
+                  className="select-text cursor-grab active:cursor-grabbing absolute w-[340px] bg-[#2c2c2c] border border-white/10 rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] text-left z-30"
                   onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (menuOpenId) setMenuOpenId(null);
+                  }}
                   onContextMenu={(e) => e.stopPropagation()}
                 >
-                  <div
-                    className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/[0.08] select-none"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0"
-                        style={{ backgroundColor: comment.color }}
-                      >
-                        {getAuthorInitials(comment.author)}
-                      </span>
-                      <div className="flex items-center gap-1.5 leading-tight">
-                        <span className="text-xs font-semibold text-white">
-                          {comment.author}
-                        </span>
-                        <span className="text-[10px] text-zinc-400">
-                          {formatRelativeTime(comment.createdAt, lang)}
-                        </span>
-                        {comment.editedAt && (
-                          <span className="text-[10px] italic text-zinc-400">
-                            {t.editedLabel}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
+                  {/* Header bar matching reference */}
+                  <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.08] select-none">
+                    <span className="text-[13px] font-semibold text-white">
+                      {lang === 'en' ? 'Comment' : 'Comentario'}
+                    </span>
+                    <div className="relative flex items-center gap-1">
+                      {isAuthor && (
+                        <>
+                          <button
+                            type="button"
+                            title={t.editComment}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuOpenId((prev) =>
+                                prev === `hdr-${comment.id}` ? null : `hdr-${comment.id}`,
+                              );
+                            }}
+                            className="p-1 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer transition-colors"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </button>
+                          {menuOpenId === `hdr-${comment.id}` && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="wc-popover-in absolute right-0 top-full mt-1 w-36 bg-[#1e1e22] border border-white/15 rounded-lg shadow-2xl p-1 z-50"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCommentId(comment.id);
+                                  setEditingText(comment.text);
+                                  setMenuOpenId(null);
+                                }}
+                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>{t.editComment}</span>
+                              </button>
+                              {onDeleteComment && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteComment(comment.id);
+                                    setMenuOpenId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-red-400 hover:bg-red-500/20 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>{t.deleteComment}</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      )}
                       <button
                         type="button"
                         title={comment.resolved ? t.reopenComment : t.markResolved}
                         onClick={() => onToggleResolveComment(comment.id)}
                         className={`p-1 rounded-md cursor-pointer transition-colors ${
                           comment.resolved
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'text-zinc-400 hover:bg-emerald-500/20 hover:text-emerald-300'
+                            ? 'text-emerald-300 bg-emerald-500/15'
+                            : 'text-zinc-300 hover:bg-white/10 hover:text-white'
                         }`}
                       >
-                        <Check className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-4 h-4" />
                       </button>
-                      {Boolean(currentUserName && comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
-                        <button
-                          type="button"
-                          title={t.editComment}
-                          onClick={() => {
-                            setEditingCommentId(comment.id);
-                            setEditingText(comment.text);
-                          }}
-                          className="p-1 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer transition-colors"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {onDeleteComment && Boolean(currentUserName && comment.author.trim().toLowerCase() === currentUserName.trim().toLowerCase()) && (
-                        <button
-                          type="button"
-                          title={t.deleteComment}
-                          onClick={() => onDeleteComment(comment.id)}
-                          className="p-1 rounded-md text-zinc-400 hover:bg-red-500/20 hover:text-red-400 cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
                       <button
                         type="button"
                         title={t.close}
                         onClick={() => onSelectComment(null)}
-                        className="p-1 text-zinc-400 hover:text-white rounded-md cursor-pointer"
+                        className="p-1 text-zinc-300 hover:bg-white/10 hover:text-white rounded-md cursor-pointer transition-colors"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="group/msg">
-                    {editingCommentId === comment.id ? (
+                  {/* Unified thread messages directly on card surface */}
+                  <div className="px-3.5 py-3 space-y-4 max-h-64 overflow-y-auto">
+                    <div className="group/msg relative flex items-start gap-2.5">
+                      <span
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0 select-none"
+                        style={{ backgroundColor: comment.color }}
+                      >
+                        {getAuthorInitials(comment.author)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-baseline gap-1.5 flex-wrap min-w-0">
+                            <span className="text-[13px] font-semibold text-white">
+                              {comment.author}
+                            </span>
+                            <span className="text-[12px] text-zinc-400">
+                              {formatRelativeTime(comment.createdAt, lang)}
+                            </span>
+                            {comment.editedAt && (
+                              <span className="text-[11px] italic text-zinc-400">
+                                {t.editedLabel}
+                              </span>
+                            )}
+                          </div>
+                          {isAuthor && (
+                            <div className="relative shrink-0">
+                              <button
+                                type="button"
+                                title={t.editComment}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMenuOpenId((prev) =>
+                                    prev === `msg-${comment.id}` ? null : `msg-${comment.id}`,
+                                  );
+                                }}
+                                className="p-0.5 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                              {menuOpenId === `msg-${comment.id}` && (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="wc-popover-in absolute right-0 top-full mt-1 w-32 bg-[#1e1e22] border border-white/15 rounded-lg shadow-2xl p-1 z-50"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(comment.id);
+                                      setEditingText(comment.text);
+                                      setMenuOpenId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    <span>{t.editComment}</span>
+                                  </button>
+                                  {onDeleteComment && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onDeleteComment(comment.id);
+                                        setMenuOpenId(null);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-red-400 hover:bg-red-500/20 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>{t.deleteComment}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {editingCommentId === comment.id ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const next = editingText.trim();
+                              if (!next && !(comment.images && comment.images.length > 0)) return;
+                              if (next !== comment.text) {
+                                onUpdateComment({
+                                  ...comment,
+                                  text: next,
+                                  editedAt: new Date().toISOString(),
+                                });
+                              }
+                              setEditingCommentId(null);
+                            }}
+                            className="mt-1.5 space-y-1.5"
+                          >
+                            <textarea
+                              autoFocus
+                              rows={2}
+                              value={editingText}
+                              onChange={(e) => setEditingText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setEditingCommentId(null);
+                                } else if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  const next = editingText.trim();
+                                  if (next !== comment.text && (next || (comment.images && comment.images.length > 0))) {
+                                    onUpdateComment({
+                                      ...comment,
+                                      text: next,
+                                      editedAt: new Date().toISOString(),
+                                    });
+                                  }
+                                  setEditingCommentId(null);
+                                }
+                              }}
+                              className="w-full bg-black/40 border border-blue-500/70 rounded-lg p-2 text-xs text-white focus:outline-none resize-none"
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingCommentId(null)}
+                                className="px-2 py-0.5 rounded text-[11px] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                              >
+                                {t.cancel}
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-2.5 py-0.5 rounded text-[11px] font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                              >
+                                {t.saveProfile}
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <p className="select-text cursor-text text-[13px] text-white/95 leading-snug break-words mt-1.5">
+                            {renderTextWithMentions(comment.text)}
+                          </p>
+                        )}
+                        <CommentImageList images={comment.images} />
+                        <CommentReactionsBar
+                          reactions={comment.reactions}
+                          currentUserName={currentUserName}
+                          onToggleReaction={(emoji) =>
+                            onUpdateComment({
+                              ...comment,
+                              reactions: toggleCommentReaction(comment.reactions, emoji, currentUserName || ''),
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    {comment.replies.map((r) => (
+                      <div key={r.id} className="flex items-start gap-2.5">
+                        <span
+                          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0 select-none"
+                          style={{ backgroundColor: r.color }}
+                        >
+                          {getAuthorInitials(r.author)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="text-[13px] font-semibold text-white">
+                              {r.author}
+                            </span>
+                            <span className="text-[12px] text-zinc-400">
+                              {formatRelativeTime(r.createdAt, lang)}
+                            </span>
+                          </div>
+                          <p className="select-text cursor-text text-[13px] text-white/95 leading-snug break-words mt-1.5">
+                            {renderTextWithMentions(r.text)}
+                          </p>
+                          <CommentImageList images={r.images} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Reply composer row matching reference */}
+                  <div className="px-3.5 pb-3 pt-1">
+                    <MentionDropdown
+                      query={getActiveMentionQuery(replyText)}
+                      suggestions={mentionSuggestions}
+                      onSelect={(name) =>
+                        setReplyText(applyMentionSelection(replyText, name))
+                      }
+                    />
+                    <CommentImageDraftStrip
+                      images={replyImages}
+                      onRemove={(idx) => setReplyImages((prev) => prev.filter((_, i) => i !== idx))}
+                    />
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        const next = editingText.trim();
-                        if (!next && !(comment.images && comment.images.length > 0)) return;
-                        if (next !== comment.text) {
-                          onUpdateComment({
-                            ...comment,
-                            text: next,
-                            editedAt: new Date().toISOString(),
-                          });
-                        }
-                        setEditingCommentId(null);
+                        if (!replyText.trim() && replyImages.length === 0) return;
+                        onReplyComment(comment.id, replyText.trim(), replyImages);
+                        clearReplyText();
+                        setReplyImages([]);
                       }}
-                      className="mb-2.5 space-y-1.5"
                     >
-                      <textarea
-                        autoFocus
-                        rows={2}
-                        value={editingText}
-                        onChange={(e) => setEditingText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') {
-                            e.preventDefault();
-                            setEditingCommentId(null);
-                          } else if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            const next = editingText.trim();
-                            if (next !== comment.text && (next || (comment.images && comment.images.length > 0))) {
-                              onUpdateComment({
-                                ...comment,
-                                text: next,
-                                editedAt: new Date().toISOString(),
-                              });
-                            }
-                            setEditingCommentId(null);
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0 select-none"
+                          style={{ backgroundColor: currentUserColor || comment.color }}
+                        >
+                          {getAuthorInitials(currentUserName || comment.author)}
+                        </span>
+                        <div className="flex-1 flex items-center gap-1.5 bg-[#1f1f1f] border border-white/15 focus-within:border-[#0d99ff] rounded-full pl-3.5 pr-1 py-1">
+                          <input
+                            type="text"
+                            value={replyText}
+                            onChange={(e) => setReplyText(e.target.value)}
+                            placeholder={lang === 'en' ? 'Reply' : 'Responder'}
+                            className="flex-1 min-w-0 bg-transparent text-[13px] text-white placeholder:text-zinc-400 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            title={t.sendTooltip}
+                            disabled={!replyText.trim() && replyImages.length === 0}
+                            className={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                              replyText.trim() || replyImages.length > 0
+                                ? 'bg-[#0d99ff] hover:bg-[#0c8ce9] text-white'
+                                : 'bg-white/20 text-zinc-400 cursor-not-allowed'
+                            }`}
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="pl-8 pt-1.5">
+                        <CommentRichToolbar
+                          onInsertEmoji={(em) => setReplyText(`${replyText}${em}`)}
+                          onAddImage={(url) => setReplyImages((prev) => [...prev, url])}
+                          onInsertMention={() =>
+                            setReplyText(replyText && !replyText.endsWith(' ') ? `${replyText} @` : `${replyText}@`)
                           }
-                        }}
-                        className="w-full bg-black/40 border border-blue-500/70 rounded-lg p-2 text-xs text-white focus:outline-none resize-none"
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingCommentId(null)}
-                          className="px-2 py-0.5 rounded text-[11px] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                        >
-                          {t.cancel}
-                        </button>
-                        <button
-                          type="submit"
-                          className="px-2.5 py-0.5 rounded text-[11px] font-medium bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
-                        >
-                          {t.saveProfile}
-                        </button>
+                        />
                       </div>
                     </form>
-                  ) : (
-                    <p className="select-text cursor-text text-xs text-zinc-200 leading-relaxed mb-2.5">
-                      {renderTextWithMentions(comment.text)}
-                    </p>
-                  )}
-                  <CommentImageList images={comment.images} />
-                  <CommentReactionsBar
-                    reactions={comment.reactions}
-                    currentUserName={currentUserName}
-                    onToggleReaction={(emoji) =>
-                      onUpdateComment({
-                        ...comment,
-                        reactions: toggleCommentReaction(comment.reactions, emoji, currentUserName || ''),
-                      })
-                    }
-                  />
                   </div>
-
-                  {comment.replies.length > 0 && (
-                    <div className="space-y-2 border-t border-white/10 pt-2 mb-2.5 max-h-36 overflow-y-auto">
-                      {comment.replies.map((r) => (
-                        <div key={r.id} className="text-xs">
-                          <span
-                            className="font-semibold mr-1.5"
-                            style={{ color: r.color }}
-                          >
-                            {r.author}
-                          </span>
-                          <span className="select-text cursor-text text-zinc-300">
-                            {renderTextWithMentions(r.text)}
-                          </span>
-                          <CommentImageList images={r.images} />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <MentionDropdown
-                    query={getActiveMentionQuery(replyText)}
-                    suggestions={mentionSuggestions}
-                    onSelect={(name) =>
-                      setReplyText(applyMentionSelection(replyText, name))
-                    }
-                  />
-
-                  <CommentImageDraftStrip
-                    images={replyImages}
-                    onRemove={(idx) => setReplyImages((prev) => prev.filter((_, i) => i !== idx))}
-                  />
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!replyText.trim() && replyImages.length === 0) return;
-                      onReplyComment(comment.id, replyText.trim(), replyImages);
-                      clearReplyText();
-                      setReplyImages([]);
-                    }}
-                    className="space-y-1.5"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
-                        placeholder={t.replyPlaceholder}
-                        className="flex-1 bg-[#1f1f1f] border border-white/10 rounded-full px-3.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#0d99ff]"
-                      />
-                      <button
-                        type="submit"
-                        title={t.sendTooltip}
-                        disabled={!replyText.trim() && replyImages.length === 0}
-                        className={`w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                          replyText.trim() || replyImages.length > 0
-                            ? 'bg-[#0d99ff] hover:bg-[#0c8ce9] text-white'
-                            : 'bg-white/10 text-zinc-500 cursor-not-allowed'
-                        }`}
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <CommentRichToolbar
-                      onInsertEmoji={(em) => setReplyText(`${replyText}${em}`)}
-                      onAddImage={(url) => setReplyImages((prev) => [...prev, url])}
-                      onInsertMention={() =>
-                        setReplyText(replyText && !replyText.endsWith(' ') ? `${replyText} @` : `${replyText}@`)
-                      }
-                    />
-                  </form>
                 </div>
                 );
               })()}
