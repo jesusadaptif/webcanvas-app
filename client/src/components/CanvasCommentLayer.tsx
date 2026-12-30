@@ -90,7 +90,13 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
     e: React.PointerEvent<HTMLDivElement>,
   ) => {
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, input, textarea, a')) return;
+    if (
+      target?.closest(
+        'button, input, textarea, a, form, [role="button"], [contenteditable="true"], .cursor-text, p, img',
+      )
+    ) {
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     const startX = e.clientX;
@@ -426,12 +432,13 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left top',
                   }}
-                  className="absolute w-[340px] bg-[#2c2c2c] border border-white/10 rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] p-3.5 text-left z-30"
+                  className="select-text cursor-grab active:cursor-grabbing absolute w-[340px] bg-[#2c2c2c] border border-white/10 rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] p-3.5 text-left z-30"
+                  onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
                   onClick={(e) => e.stopPropagation()}
+                  onContextMenu={(e) => e.stopPropagation()}
                 >
                   <div
-                    onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
-                    className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/[0.08] cursor-grab active:cursor-grabbing select-none"
+                    className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/[0.08] select-none"
                   >
                     <div className="flex items-center gap-2">
                       <span
@@ -561,7 +568,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                       </div>
                     </form>
                   ) : (
-                    <p className="text-xs text-zinc-200 leading-relaxed mb-2.5">
+                    <p className="select-text cursor-text text-xs text-zinc-200 leading-relaxed mb-2.5">
                       {renderTextWithMentions(comment.text)}
                     </p>
                   )}
@@ -584,7 +591,7 @@ export const CanvasCommentLayer: React.FC<CanvasCommentLayerProps> = React.memo(
                           <span className="font-semibold mr-1.5" style={{ color: r.color }}>
                             {r.author}
                           </span>
-                          <span className="text-zinc-300">
+                          <span className="select-text cursor-text text-zinc-300">
                             {renderTextWithMentions(r.text)}
                           </span>
                           <CommentImageList images={r.images} />

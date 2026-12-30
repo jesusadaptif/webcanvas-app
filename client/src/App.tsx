@@ -3331,7 +3331,7 @@ export default function App() {
             effectiveTool === 'hand'
               ? 'cursor-grab active:cursor-grabbing'
               : effectiveTool === 'comment'
-                ? 'cursor-crosshair'
+                ? 'cursor-comment'
                 : 'cursor-default'
           }`}
           style={{

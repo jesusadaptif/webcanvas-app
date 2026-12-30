@@ -362,7 +362,10 @@ export const CommentSidebar: React.FC<CommentSidebarProps> = ({
                   {getFrameTitle(comment.frameId)}
                 </button>
 
-                <p className="text-xs text-zinc-200 line-clamp-3 leading-relaxed">
+                <p
+                  onContextMenu={(e) => e.stopPropagation()}
+                  className="select-text cursor-text text-xs text-zinc-200 line-clamp-3 leading-relaxed"
+                >
                   {comment.text}
                 </p>
                 <CommentImageList images={comment.images} />

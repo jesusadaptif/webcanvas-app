@@ -30,10 +30,11 @@
   --wc-dur-fast: 150ms;
   --wc-dur-med: 240ms;
 
-  /* Cursor tokens (custom Figma-style arrow default + native OS cursors for Hand & Comment) */
-  --wc-cursor-default: url("/cursor-default.png") 1 1, default;
+  /* Cursor tokens (custom Figma-style arrow default + native OS cursors for Hand & custom Comment bubble) */
+  --wc-cursor-default: url("/cursor-default.png?v=19") 1 1, default;
   --wc-cursor-hand: grab;
-  --wc-cursor-comment: url("/cursor-comment.svg") 2 17, crosshair;
+  --wc-cursor-hand-grabbing: grabbing;
+  --wc-cursor-comment: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='19' height='19' viewBox='0 0 24 24' fill='%23ffffff' stroke='%23000000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E") 2 17, default;
 
   /* Button tokens */
   --wc-btn-pad-x: 12px;
@@ -410,7 +411,7 @@ body,
   cursor: var(--wc-cursor-default) !important;
 }
 
-/* Tool-specific cursors (Hand grab/grabbing & Comment crosshair) */
+/* Tool-specific cursors (19x19px unified Hand grab/grabbing & Comment bubble) */
 [data-tool="hand"],
 [data-tool="hand"] * {
   cursor: var(--wc-cursor-hand) !important;
@@ -418,15 +419,16 @@ body,
 
 [data-tool="hand"]:active,
 [data-tool="hand"] *:active {
-  cursor: grabbing !important;
+  cursor: var(--wc-cursor-hand-grabbing) !important;
 }
 
 [data-tool="comment"],
-[data-tool="comment"] * {
+[data-tool="comment"] *,
+.cursor-comment {
   cursor: var(--wc-cursor-comment) !important;
 }
 
-/* Native resize cursors override the custom default arrow */
+/* Native OS diagonal resize cursors */
 .cursor-nwse-resize,
 [style*="nwse-resize"] {
   cursor: nwse-resize !important;
@@ -447,11 +449,51 @@ html[data-resizing="nesw"] * {
   cursor: nesw-resize !important;
 }
 
+.cursor-grab,
+.cursor-grab * {
+  cursor: var(--wc-cursor-hand) !important;
+}
+
+.cursor-grabbing,
+.cursor-grabbing *,
+.cursor-grab:active:not(:has(button:active, a:active, input:active, textarea:active, form:active, p:active, img:active, .cursor-text:active)),
+.cursor-grab:active:not(:has(button:active, a:active, input:active, textarea:active, form:active, p:active, img:active, .cursor-text:active)) * {
+  cursor: var(--wc-cursor-hand-grabbing) !important;
+}
+
+/* Non-draggable zones inside draggable comment popovers */
+.cursor-grab form,
+.cursor-grab form *,
+.cursor-grab img {
+  cursor: var(--wc-cursor-default) !important;
+}
+
+.cursor-grab button,
+.cursor-grab button *,
+.cursor-grab a,
+.cursor-grab a *,
+.cursor-grab .cursor-pointer,
+.cursor-grab .cursor-pointer * {
+  cursor: pointer !important;
+}
+
+.cursor-grab button:disabled,
+.cursor-grab button:disabled * {
+  cursor: not-allowed !important;
+}
+
 input[type="text"],
 input[type="url"],
 input[type="search"],
 input[type="number"],
-textarea {
+textarea,
+.cursor-text,
+.cursor-grab p,
+.cursor-grab p *,
+.cursor-grab .cursor-text,
+.cursor-grab .cursor-text *,
+.cursor-grab input,
+.cursor-grab textarea {
   cursor: text !important;
 }
 
