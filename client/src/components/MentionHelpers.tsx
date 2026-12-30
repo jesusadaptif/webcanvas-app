@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AtSign, ImagePlus, MoreHorizontal, Pencil, Smile, SmilePlus, Trash2, X } from 'lucide-react';
+import { AtSign, ImagePlus, MoreHorizontal, Pencil, Smile, SmilePlus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 export function useDraftStorage(key: string): [string, (val: string) => void, () => void] {
   const [value, setValue] = React.useState<string>(() => {
@@ -249,46 +249,221 @@ export const CommentRichToolbar: React.FC<CommentRichToolbarProps> = ({
   );
 };
 
+const CommentImageLightbox: React.FC<{
+  src: string;
+  onClose: () => void;
+}> = ({ src, onClose }) => {
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
+  const clampScale = (v: number) => Math.min(5, Math.max(0.25, Number(v.toFixed(2))));
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === '+' || e.key === '=') {
+        setScale((s) => clampScale(s * 1.2));
+      } else if (e.key === '-') {
+        setScale((s) => clampScale(s / 1.2));
+      } else if (e.key === '0') {
+        setScale(1);
+        setOffset({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    setScale((prev) => {
+      const next = clampScale(prev * factor);
+      if (next <= 1) setOffset({ x: 0, y: 0 });
+      return next;
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLImageElement>) => {
+    if (scale <= 1) return;
+    e.stopPropagation();
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startY: e.clientY, origX: offset.x, origY: offset.y };
+    const onMove = (ev: PointerEvent) => {
+      if (!dragRef.current) return;
+      setOffset({
+        x: dragRef.current.origX + (ev.clientX - dragRef.current.startX),
+        y: dragRef.current.origY + (ev.clientY - dragRef.current.startY),
+      });
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return createPortal(
+    <div
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      onWheel={handleWheel}
+      onContextMenu={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-sm flex items-center justify-center overflow-hidden select-none"
+    >
+      <button
+        type="button"
+        title="Cerrar (Esc)"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer transition-colors z-10"
+      >
+        <X className="w-5 h-5" />
+      </button>
+
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (scale > 1) {
+            setScale(1);
+            setOffset({ x: 0, y: 0 });
+          } else {
+            setScale(2);
+          }
+        }}
+        onPointerDown={handlePointerDown}
+        style={{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+          cursor: scale > 1 ? 'grab' : 'default',
+        }}
+        className="max-w-[92vw] max-h-[88vh] object-contain transition-transform duration-100 ease-out"
+      />
+
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1.5 rounded-full bg-[#1e1e22]/95 border border-white/15 shadow-2xl text-white z-10"
+      >
+        <button
+          type="button"
+          title="Alejar (-)"
+          onClick={() =>
+            setScale((s) => {
+              const next = clampScale(s / 1.2);
+              if (next <= 1) setOffset({ x: 0, y: 0 });
+              return next;
+            })
+          }
+          className="p-1.5 rounded-full hover:bg-white/15 text-zinc-200 hover:text-white cursor-pointer transition-colors"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          title="Restablecer (0)"
+          onClick={() => {
+            setScale(1);
+            setOffset({ x: 0, y: 0 });
+          }}
+          className="min-w-[48px] text-center font-mono text-xs text-zinc-200 hover:text-white px-1 py-0.5 rounded hover:bg-white/10 cursor-pointer"
+        >
+          {Math.round(scale * 100)}%
+        </button>
+        <button
+          type="button"
+          title="Acercar (+)"
+          onClick={() => setScale((s) => clampScale(s * 1.2))}
+          className="p-1.5 rounded-full hover:bg-white/15 text-zinc-200 hover:text-white cursor-pointer transition-colors"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+};
+
 export const CommentImageDraftStrip: React.FC<{
   images: string[];
   onRemove: (idx: number) => void;
 }> = ({ images, onRemove }) => {
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   if (images.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-1.5 mb-2">
-      {images.map((src, idx) => (
-        <div key={idx} className="relative group/img w-12 h-12 rounded-md overflow-hidden border border-white/15">
-          <img src={src} alt="" className="w-full h-full object-cover" />
-          <button
-            type="button"
-            onClick={() => onRemove(idx)}
-            className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/75 text-white hover:bg-red-600 cursor-pointer"
+    <>
+      <div className="flex flex-wrap items-end gap-1.5 mb-2">
+        {images.map((src, idx) => (
+          <div
+            key={idx}
+            className="relative group/img rounded-md overflow-hidden border border-white/15 bg-black/30"
           >
-            <X className="w-2.5 h-2.5" />
-          </button>
-        </div>
-      ))}
-    </div>
+            <img
+              src={src}
+              alt=""
+              onClick={(e) => {
+                e.stopPropagation();
+                setPreviewSrc(src);
+              }}
+              className="block max-h-14 max-w-[120px] w-auto h-auto object-contain cursor-pointer"
+            />
+            <button
+              type="button"
+              onClick={() => onRemove(idx)}
+              className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/75 text-white hover:bg-red-600 cursor-pointer"
+            >
+              <X className="w-2.5 h-2.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+      {previewSrc && (
+        <CommentImageLightbox src={previewSrc} onClose={() => setPreviewSrc(null)} />
+      )}
+    </>
   );
 };
 
 export const CommentImageList: React.FC<{ images?: string[] }> = ({ images }) => {
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   if (!images || images.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-1.5 mt-1.5 mb-2">
-      {images.map((src, idx) => (
-        <a
-          key={idx}
-          href={src}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="block w-full max-w-[120px] max-h-24 rounded-md overflow-hidden border border-white/10 hover:border-blue-400 transition-colors"
-        >
-          <img src={src} alt="" className="w-full h-full object-cover" />
-        </a>
-      ))}
-    </div>
+    <>
+      <div className="flex flex-wrap items-start gap-1.5 mt-1.5 mb-2">
+        {images.map((src, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPreviewSrc(src);
+            }}
+            className="block rounded-md overflow-hidden border border-white/10 bg-black/30 hover:border-blue-400 transition-colors cursor-pointer"
+          >
+            <img
+              src={src}
+              alt=""
+              className="block max-w-[160px] max-h-28 w-auto h-auto object-contain"
+            />
+          </button>
+        ))}
+      </div>
+      {previewSrc && (
+        <CommentImageLightbox src={previewSrc} onClose={() => setPreviewSrc(null)} />
+      )}
+    </>
   );
 };
 

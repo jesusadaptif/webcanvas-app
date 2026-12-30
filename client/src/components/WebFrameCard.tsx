@@ -28,6 +28,7 @@ import {
   CommentRichToolbar,
   MentionDropdown,
   applyMentionSelection,
+  compressCommentImage,
   formatRelativeTime,
   getActiveMentionQuery,
   renderTextWithMentions,
@@ -204,6 +205,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [dragOverCommentId, setDragOverCommentId] = useState<string | null>(null);
   const [isDraggingFrame, setIsDraggingFrame] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [popoverOffsets, setPopoverOffsets] = useState<Record<string, { x: number; y: number }>>({});
@@ -213,6 +215,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     setEditingCommentId(null);
     setEditingText('');
     setMenuOpenId(null);
+    setDragOverCommentId(null);
   }, [activeCommentId]);
   const handlePopoverDragStart = (
     commentId: string,
@@ -2344,9 +2347,48 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     transform: `scale(${1 / zoom})`,
                     transformOrigin: 'left top',
                   }}
-                  className="select-text cursor-grab active:cursor-grabbing absolute w-[340px] bg-[#2c2c2c] border border-white/10 rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] text-left z-30"
+                  className={`select-text cursor-grab active:cursor-grabbing absolute w-[340px] bg-[#2c2c2c] border rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] text-left z-30 transition-[border-color,box-shadow] duration-150 ${
+                    dragOverCommentId === comment.id
+                      ? 'border-[#0d99ff] ring-2 ring-[#0d99ff]/40'
+                      : 'border-white/10'
+                  }`}
                   onPointerDown={(e) => handlePopoverDragStart(comment.id, e)}
                   onWheel={(e) => e.stopPropagation()}
+                  onDragEnter={(e) => {
+                    if (Array.from(e.dataTransfer.types).includes('Files')) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverCommentId(comment.id);
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    if (Array.from(e.dataTransfer.types).includes('Files')) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dragOverCommentId !== comment.id) setDragOverCommentId(comment.id);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverCommentId(null);
+                    }
+                  }}
+                  onDrop={async (e) => {
+                    const files = Array.from(e.dataTransfer.files).filter((f) =>
+                      f.type.startsWith('image/'),
+                    );
+                    if (files.length === 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverCommentId(null);
+                    const compressed = (
+                      await Promise.all(files.map((f) => compressCommentImage(f)))
+                    ).filter((url): url is string => Boolean(url));
+                    if (compressed.length > 0) {
+                      setReplyImages((prev) => [...prev, ...compressed]);
+                    }
+                  }}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (menuOpenId) setMenuOpenId(null);
