@@ -2635,7 +2635,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                                       className="w-full flex items-center gap-2 px-2 py-1 rounded text-xs text-red-400 hover:bg-red-500/20 cursor-pointer"
                                     >
                                       <Trash2 className="w-3 h-3" />
-                                      <span>{t.deleteComment}</span>
+                                      <span>{lang === 'en' ? 'Delete' : 'Eliminar'}</span>
                                     </button>
                                   </div>
                                 )}
