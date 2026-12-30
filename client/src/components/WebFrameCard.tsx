@@ -235,8 +235,8 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
     const startY = e.clientY;
     const orig = popoverOffsets[commentId] || { x: 0, y: 0 };
     const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / zoom;
-      const dy = (ev.clientY - startY) / zoom;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
       setPopoverOffsets((prev) => ({
         ...prev,
         [commentId]: { x: orig.x + dx, y: orig.y + dy },
@@ -2255,7 +2255,12 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
               )}
               <div
                 className={`group/pin absolute ${isActive ? 'z-[60]' : 'z-20'} ${pinOutOfView ? 'opacity-0 pointer-events-none' : ''}`}
-                style={{ left: visualX, top: visualY }}
+                style={{
+                  left: visualX,
+                  top: visualY,
+                  transform: `scale(${1 / zoom})`,
+                  transformOrigin: '0 0',
+                }}
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
@@ -2275,7 +2280,7 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                     onSelectComment(comment.id);
                   }
                 }}
-                className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-7 h-7 rounded-full rounded-bl-none shadow-lg border-2 text-xs font-bold transition-transform hover:scale-110 ${
+                className={`-translate-x-1/2 -translate-y-full flex items-center justify-center w-[19px] h-[19px] rounded-full rounded-bl-none shadow-lg border-[1.5px] text-xs font-bold transition-transform hover:scale-110 ${
                   comment.resolved
                     ? 'cursor-pointer'
                     : hasRegion
@@ -2293,9 +2298,9 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                 }}
               >
                 {comment.resolved ? (
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-2.5 h-2.5" />
                 ) : (
-                  <span className="text-[10px] leading-none tracking-tight">
+                  <span className="text-[8px] leading-none tracking-tight">
                     {getAuthorInitials(comment.author)}
                   </span>
                 )}
@@ -2303,10 +2308,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
 
               {!isActive && (
                 <div
-                  style={{
-                    transform: `scale(${1 / zoom})`,
-                    transformOrigin: 'left center',
-                  }}
                   className="hidden group-hover/pin:flex items-center gap-2.5 absolute left-[24px] -top-8 px-3 py-2 rounded-[18px] bg-[#2c2c2c] border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.45)] text-xs pointer-events-none z-40 min-w-[180px] max-w-[280px]"
                 >
                   <span
@@ -2344,8 +2345,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                   style={{
                     left: 22 + offset.x,
                     top: -28 + offset.y,
-                    transform: `scale(${1 / zoom})`,
-                    transformOrigin: 'left top',
                   }}
                   className={`select-text cursor-grab active:cursor-grabbing absolute w-[340px] bg-[#2c2c2c] border rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.55)] text-left z-30 transition-[border-color,box-shadow] duration-150 ${
                     dragOverCommentId === comment.id
@@ -2755,10 +2754,6 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                         setReplyText(applyMentionSelection(replyText, name))
                       }
                     />
-                    <CommentImageDraftStrip
-                      images={replyImages}
-                      onRemove={(idx) => setReplyImages((prev) => prev.filter((_, i) => i !== idx))}
-                    />
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -2768,43 +2763,64 @@ export const WebFrameCard: React.FC<WebFrameCardProps> = React.memo(({
                         setReplyImages([]);
                       }}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-start gap-2.5">
                         <span
-                          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0 select-none"
+                          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-white shrink-0 select-none mt-1"
                           style={{ backgroundColor: currentUserColor || comment.color }}
                         >
                           {getAuthorInitials(currentUserName || comment.author)}
                         </span>
-                        <div className="flex-1 flex items-center gap-1.5 bg-[#1f1f1f] border border-white/15 focus-within:border-[#0d99ff] rounded-full pl-3.5 pr-1 py-1">
-                          <input
-                            type="text"
-                            value={replyText}
-                            onChange={(e) => setReplyText(e.target.value)}
-                            placeholder={lang === 'en' ? 'Reply' : 'Responder'}
-                            className="flex-1 min-w-0 bg-transparent text-[13px] text-white placeholder:text-zinc-400 focus:outline-none"
-                          />
-                          <button
-                            type="submit"
-                            title={t.sendTooltip}
-                            disabled={!replyText.trim() && replyImages.length === 0}
-                            className={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                              replyText.trim() || replyImages.length > 0
-                                ? 'bg-[#0d99ff] hover:bg-[#0c8ce9] text-white'
-                                : 'bg-white/20 text-zinc-400 cursor-not-allowed'
-                            }`}
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="flex-1 min-w-0 rounded-[14px] bg-[#383838] border border-white/15 focus-within:border-[#0d99ff] transition-colors">
+                          <div className="px-3 pt-2.5 pb-2">
+                            <CommentImageDraftStrip
+                              images={replyImages}
+                              onRemove={(idx) =>
+                                setReplyImages((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            />
+                            <textarea
+                              rows={2}
+                              value={replyText}
+                              onChange={(e) => setReplyText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  if (!replyText.trim() && replyImages.length === 0) return;
+                                  onReplyComment(comment.id, replyText.trim(), replyImages);
+                                  clearReplyText();
+                                  setReplyImages([]);
+                                }
+                              }}
+                              placeholder={lang === 'en' ? 'Reply' : 'Responder'}
+                              className="w-full bg-transparent text-[13px] text-white placeholder:text-zinc-400 focus:outline-none resize-none leading-snug"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between px-2 py-1.5 border-t border-white/[0.08]">
+                            <CommentRichToolbar
+                              onInsertEmoji={(em) => setReplyText(`${replyText}${em}`)}
+                              onAddImage={(url) => setReplyImages((prev) => [...prev, url])}
+                              onInsertMention={() =>
+                                setReplyText(
+                                  replyText && !replyText.endsWith(' ')
+                                    ? `${replyText} @`
+                                    : `${replyText}@`,
+                                )
+                              }
+                            />
+                            <button
+                              type="submit"
+                              title={t.sendTooltip}
+                              disabled={!replyText.trim() && replyImages.length === 0}
+                              className={`w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                                replyText.trim() || replyImages.length > 0
+                                  ? 'bg-[#0d99ff] hover:bg-[#0c8ce9] text-white'
+                                  : 'bg-white/15 text-zinc-400 cursor-not-allowed'
+                              }`}
+                            >
+                              <ArrowUp className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                      <div className="pl-8 pt-1.5">
-                        <CommentRichToolbar
-                          onInsertEmoji={(em) => setReplyText(`${replyText}${em}`)}
-                          onAddImage={(url) => setReplyImages((prev) => [...prev, url])}
-                          onInsertMention={() =>
-                            setReplyText(replyText && !replyText.endsWith(' ') ? `${replyText} @` : `${replyText}@`)
-                          }
-                        />
                       </div>
                     </form>
                   </div>

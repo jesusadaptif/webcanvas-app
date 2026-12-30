@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AtSign, ImagePlus, MoreHorizontal, Pencil, Smile, SmilePlus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AtSign, ImagePlus, MoreHorizontal, Pencil, Search, Smile, SmilePlus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { getCachedEmojiData, loadEmojiData, type EmojiCategory, type EmojiItem } from '../data/emojis';
 
 export function useDraftStorage(key: string): [string, (val: string) => void, () => void] {
   const [value, setValue] = React.useState<string>(() => {
@@ -56,6 +57,55 @@ export function applyMentionSelection(text: string, authorName: string): string 
   return text.replace(/(^|\s)@([^\s@]*)$/, `$1@${authorName} `);
 }
 
+function flagEmojiToCode(emoji: string): string | null {
+  const chars = Array.from(emoji);
+  if (chars.length !== 2) return null;
+  const c0 = chars[0].codePointAt(0);
+  const c1 = chars[1].codePointAt(0);
+  if (
+    c0 === undefined ||
+    c1 === undefined ||
+    c0 < 0x1f1e6 ||
+    c0 > 0x1f1ff ||
+    c1 < 0x1f1e6 ||
+    c1 > 0x1f1ff
+  ) {
+    return null;
+  }
+  return String.fromCharCode(c0 - 0x1f1e6 + 97) + String.fromCharCode(c1 - 0x1f1e6 + 97);
+}
+
+const FLAG_EMOJI_RE = /([\u{1F1E6}-\u{1F1FF}]{2})/gu;
+
+export const EmojiGlyph: React.FC<{ char: string; className?: string }> = ({
+  char,
+  className = 'w-5 h-3.5',
+}) => {
+  const code = flagEmojiToCode(char);
+  if (!code) return <>{char}</>;
+  return (
+    <img
+      src={`https://flagcdn.com/${code}.svg`}
+      alt={char}
+      loading="lazy"
+      draggable={false}
+      className={`inline-block rounded-[2px] object-cover align-middle shrink-0 ${className}`}
+    />
+  );
+};
+
+function renderFlagsInText(text: string, keyPrefix: number): React.ReactNode {
+  const chunks = text.split(FLAG_EMOJI_RE);
+  if (chunks.length === 1) return text;
+  return chunks.map((chunk, i) =>
+    flagEmojiToCode(chunk) ? (
+      <EmojiGlyph key={`${keyPrefix}-f-${i}`} char={chunk} className="w-4 h-3 -mt-0.5 mx-[1px]" />
+    ) : (
+      <React.Fragment key={`${keyPrefix}-t-${i}`}>{chunk}</React.Fragment>
+    ),
+  );
+}
+
 export function renderTextWithMentions(text: string): React.ReactNode {
   const parts = text.split(/(@[A-Za-zÀ-ÿ0-9_.-]+(?:\s[A-Za-zÀ-ÿ0-9_.-]+)?)/g);
   return parts.map((part, idx) => {
@@ -69,7 +119,7 @@ export function renderTextWithMentions(text: string): React.ReactNode {
         </span>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <React.Fragment key={idx}>{renderFlagsInText(part, idx)}</React.Fragment>;
   });
 }
 
@@ -112,12 +162,182 @@ export const MentionDropdown: React.FC<MentionDropdownProps> = ({
   );
 };
 
-const QUICK_EMOJIS = [
-  '👍', '❤️', '🔥', '🎉', '✅',
-  '⚠️', '🐛', '👀', '✨', '🚀',
-  '💡', '🙏', '❌', '💯', '😍',
-  '🤔', '👏', '⚡', '🎯', '📌',
-];
+const EmojiPickerPopover: React.FC<{
+  anchorRef: React.RefObject<HTMLElement | null>;
+  onSelect: (emoji: string) => void;
+  onClose: () => void;
+  placement?: 'top' | 'bottom';
+  align?: 'left' | 'right';
+  quickRow?: string[];
+}> = ({ anchorRef, onSelect, onClose, placement = 'bottom', align = 'left', quickRow }) => {
+  const popRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  const [data, setData] = useState<{ categories: EmojiCategory[]; all: EmojiItem[] } | null>(() =>
+    getCachedEmojiData(),
+  );
+  const [activeCat, setActiveCat] = useState('people');
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  useEffect(() => {
+    if (data) return;
+    let alive = true;
+    loadEmojiData().then((loaded) => {
+      if (alive) setData(loaded);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [data]);
+
+  useEffect(() => {
+    const updatePos = () => {
+      const rect = anchorRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = 296;
+      const height = 312;
+      let left = align === 'right' ? rect.right - width : rect.left;
+      left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
+      let top = placement === 'top' ? rect.top - height - 6 : rect.bottom + 6;
+      if (top + height > window.innerHeight - 8) {
+        top = Math.max(8, rect.top - height - 6);
+      } else if (top < 8) {
+        top = Math.min(window.innerHeight - height - 8, rect.bottom + 6);
+      }
+      setPos({ top, left });
+    };
+    updatePos();
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (anchorRef.current?.contains(target) || popRef.current?.contains(target)) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+    };
+  }, [anchorRef, align, placement, onClose]);
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      return data.categories.find((c) => c.id === activeCat)?.emojis || [];
+    }
+    return data.all.filter((item) => item.keywords.includes(q) || item.char === q);
+  }, [data, query, activeCat]);
+
+  return createPortal(
+    <div
+      ref={popRef}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+      style={{ top: pos.top, left: pos.left, width: 296 }}
+      className="wc-popover-in fixed z-[9999] rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl overflow-hidden text-white"
+    >
+      {quickRow && quickRow.length > 0 && !query.trim() && (
+        <div className="flex items-center justify-between px-2 pt-2 pb-1.5 border-b border-white/[0.08]">
+          {quickRow.map((em) => (
+            <button
+              key={`q-${em}`}
+              type="button"
+              onClick={() => {
+                onSelect(em);
+                onClose();
+              }}
+              className="w-7 h-7 flex items-center justify-center rounded-md text-sm hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="px-2 pt-2 pb-1.5">
+        <div className="flex items-center gap-1.5 bg-black/35 border border-white/10 focus-within:border-[#0d99ff] rounded-lg px-2 py-1">
+          <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          <input
+            type="text"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search emoji (flag, smile, heart...)"
+            className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!query.trim() && data && (
+        <div className="flex items-center gap-0.5 px-1.5 pb-1.5 border-b border-white/[0.08]">
+          {data.categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              title={`${cat.labelEs} / ${cat.labelEn}`}
+              onClick={() => setActiveCat(cat.id)}
+              className={`flex-1 h-7 flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors ${
+                activeCat === cat.id
+                  ? 'bg-white/15 ring-1 ring-white/15'
+                  : 'hover:bg-white/[0.08] opacity-75 hover:opacity-100'
+              }`}
+            >
+              {cat.icon}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-8 gap-0.5 p-2 h-52 overflow-y-auto overscroll-contain">
+        {!data ? (
+          <div className="col-span-8 flex items-center justify-center text-[11px] text-zinc-400">
+            Cargando emojis...
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="col-span-8 py-6 text-center text-[11px] text-zinc-500">
+            Sin resultados / No matches
+          </div>
+        ) : (
+          filtered.map((item) => (
+            <button
+              key={item.char}
+              type="button"
+              title={item.name}
+              onClick={() => {
+                onSelect(item.char);
+                onClose();
+              }}
+              className="w-8 h-8 flex items-center justify-center rounded-md text-base hover:bg-white/12 cursor-pointer transition-transform active:scale-90"
+            >
+              <EmojiGlyph char={item.char} className="w-5 h-3.5" />
+            </button>
+          ))
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+};
 
 export function compressCommentImage(file: File): Promise<string | null> {
   return new Promise((resolve) => {
@@ -170,18 +390,7 @@ export const CommentRichToolbar: React.FC<CommentRichToolbarProps> = ({
 }) => {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!emojiOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setEmojiOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [emojiOpen]);
+  const emojiBtnRef = useRef<HTMLButtonElement>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -192,30 +401,31 @@ export const CommentRichToolbar: React.FC<CommentRichToolbarProps> = ({
   };
 
   return (
-    <div ref={wrapRef} className="relative flex items-center gap-0.5 shrink-0">
+    <div className="relative flex items-center gap-0.5 shrink-0">
       <button
+        ref={emojiBtnRef}
         type="button"
         title="Insertar emoji"
         onClick={() => setEmojiOpen((v) => !v)}
-        className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+        className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
       >
-        <Smile className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        title="Adjuntar imagen"
-        onClick={() => fileRef.current?.click()}
-        className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-      >
-        <ImagePlus className="w-3.5 h-3.5" />
+        <Smile className="w-4 h-4" />
       </button>
       <button
         type="button"
         title="Mencionar (@)"
         onClick={onInsertMention}
-        className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+        className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
       >
-        <AtSign className="w-3.5 h-3.5" />
+        <AtSign className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        title="Adjuntar imagen"
+        onClick={() => fileRef.current?.click()}
+        className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+      >
+        <ImagePlus className="w-4 h-4" />
       </button>
       <input
         ref={fileRef}
@@ -226,24 +436,13 @@ export const CommentRichToolbar: React.FC<CommentRichToolbarProps> = ({
       />
 
       {emojiOpen && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="wc-popover-in absolute bottom-full left-0 mb-1.5 grid grid-cols-5 gap-1 p-1.5 rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl z-50 w-44"
-        >
-          {QUICK_EMOJIS.map((em) => (
-            <button
-              key={em}
-              type="button"
-              onClick={() => {
-                onInsertEmoji(em);
-                setEmojiOpen(false);
-              }}
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-sm hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
-            >
-              {em}
-            </button>
-          ))}
-        </div>
+        <EmojiPickerPopover
+          anchorRef={emojiBtnRef}
+          placement="top"
+          align="left"
+          onSelect={(em) => onInsertEmoji(em)}
+          onClose={() => setEmojiOpen(false)}
+        />
       )}
     </div>
   );
@@ -569,22 +768,12 @@ export const CommentReactionTrigger: React.FC<{
   onToggleReaction: (emoji: string) => void;
 }> = ({ onToggleReaction }) => {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [open]);
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div ref={wrapRef} className="relative shrink-0">
+    <div className="relative shrink-0">
       <button
+        ref={btnRef}
         type="button"
         title="Agregar reacción"
         onClick={(e) => {
@@ -598,25 +787,14 @@ export const CommentReactionTrigger: React.FC<{
         <SmilePlus className="w-3 h-3" />
       </button>
       {open && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="wc-popover-in absolute top-full right-0 mt-1.5 flex items-center gap-0.5 p-1 rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl z-50"
-        >
-          {REACTION_EMOJIS.map((em) => (
-            <button
-              key={em}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleReaction(em);
-                setOpen(false);
-              }}
-              className="w-6 h-6 flex items-center justify-center rounded-md text-xs hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
-            >
-              {em}
-            </button>
-          ))}
-        </div>
+        <EmojiPickerPopover
+          anchorRef={btnRef}
+          placement="bottom"
+          align="right"
+          quickRow={REACTION_EMOJIS}
+          onSelect={(em) => onToggleReaction(em)}
+          onClose={() => setOpen(false)}
+        />
       )}
     </div>
   );
@@ -650,7 +828,7 @@ export const CommentReactionsBar: React.FC<{
                 : 'bg-white/[0.06] border-white/10 text-zinc-300 hover:bg-white/10'
             }`}
           >
-            <span>{emoji}</span>
+            <span><EmojiGlyph char={emoji} className="w-4 h-3" /></span>
             <span className="font-mono text-[10px]">{users.length}</span>
           </button>
         );
