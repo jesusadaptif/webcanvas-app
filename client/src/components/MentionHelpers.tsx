@@ -293,14 +293,11 @@ export const CommentImageList: React.FC<{ images?: string[] }> = ({ images }) =>
 
 const REACTION_EMOJIS = ['👍', '❤️', '🔥', '🎉', '✅', '👀', '😂', '🚀'];
 
-export const CommentReactionsBar: React.FC<{
-  reactions?: Record<string, string[]>;
-  currentUserName?: string;
+export const CommentReactionTrigger: React.FC<{
   onToggleReaction: (emoji: string) => void;
-}> = ({ reactions = {}, currentUserName = '', onToggleReaction }) => {
+}> = ({ onToggleReaction }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const me = currentUserName.trim().toLowerCase();
 
   useEffect(() => {
     if (!open) return;
@@ -313,18 +310,57 @@ export const CommentReactionsBar: React.FC<{
     return () => window.removeEventListener('mousedown', onDown);
   }, [open]);
 
+  return (
+    <div ref={wrapRef} className="relative shrink-0">
+      <button
+        type="button"
+        title="Agregar reacción"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className={`inline-flex items-center justify-center w-6 h-5 rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-opacity duration-150 ${
+          open ? 'opacity-100' : 'opacity-0 group-hover/msg:opacity-100'
+        }`}
+      >
+        <SmilePlus className="w-3 h-3" />
+      </button>
+      {open && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="wc-popover-in absolute top-full right-0 mt-1.5 flex items-center gap-0.5 p-1 rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl z-50"
+        >
+          {REACTION_EMOJIS.map((em) => (
+            <button
+              key={em}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleReaction(em);
+                setOpen(false);
+              }}
+              className="w-6 h-6 flex items-center justify-center rounded-md text-xs hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const CommentReactionsBar: React.FC<{
+  reactions?: Record<string, string[]>;
+  currentUserName?: string;
+  onToggleReaction: (emoji: string) => void;
+}> = ({ reactions = {}, currentUserName = '', onToggleReaction }) => {
+  const me = currentUserName.trim().toLowerCase();
   const entries = Object.entries(reactions).filter(([, users]) => users.length > 0);
-  const hasVisibleBar = entries.length > 0 || open;
+  if (entries.length === 0) return null;
 
   return (
-    <div
-      ref={wrapRef}
-      className={
-        hasVisibleBar
-          ? 'relative flex flex-wrap items-center gap-1 mt-1'
-          : 'absolute top-0 right-0 z-10'
-      }
-    >
+    <div className="relative flex flex-wrap items-center gap-1 mt-1.5">
       {entries.map(([emoji, users]) => {
         const reacted = me ? users.some((u) => u.trim().toLowerCase() === me) : false;
         return (
@@ -347,40 +383,6 @@ export const CommentReactionsBar: React.FC<{
           </button>
         );
       })}
-      <button
-        type="button"
-        title="Agregar reacción"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-        className={`inline-flex items-center justify-center w-6 h-5 rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-opacity duration-150 ${
-          open ? 'opacity-100' : 'opacity-0 group-hover/msg:opacity-100'
-        }`}
-      >
-        <SmilePlus className="w-3 h-3" />
-      </button>
-      {open && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="wc-popover-in absolute bottom-full left-0 mb-1.5 flex items-center gap-0.5 p-1 rounded-xl bg-[#1e1e22] border border-white/15 shadow-2xl z-50"
-        >
-          {REACTION_EMOJIS.map((em) => (
-            <button
-              key={em}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleReaction(em);
-                setOpen(false);
-              }}
-              className="w-6 h-6 flex items-center justify-center rounded-md text-xs hover:bg-white/10 cursor-pointer transition-transform active:scale-90"
-            >
-              {em}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 };

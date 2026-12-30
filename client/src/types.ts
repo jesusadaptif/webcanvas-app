@@ -35,6 +35,8 @@ export interface CommentReply {
   text: string;
   images?: string[];
   createdAt: string;
+  editedAt?: string;
+  reactions?: Record<string, string[]>;
 }
 
 export type CommentTag = 'bug' | 'design' | 'copy' | 'ready';
